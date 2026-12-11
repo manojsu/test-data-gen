@@ -1,0 +1,8 @@
+# Generated data: rebuild with  python3 gen_beneficiaries.py
+output/
+# Local reference data (may be licensed): never commit
+bic_overrides.json
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

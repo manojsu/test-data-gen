@@ -1,0 +1,8 @@
+# Pinned so that a rerun with the same --seed reproduces the same data set.
+# Generated and verified with Python 3.10.
+schwifty==2026.7.3
+python-stdnum==2.2
+pycountry==26.2.16
+Babel==2.8.0
+phonenumbers==9.0.45
+countryinfo==0.1.2
