@@ -887,3 +887,44 @@ def test_structured_bank_reference_renders_in_csv_explain_and_explorer(tmp_path,
     assert "[object Object]" not in html and "auto-selected from 2019 snapshot" in html and "Where the bank comes from" in html
     text = explain.card(next(r for r in recs if r["test_id"] == "PK-wire-VALID_INDIVIDUAL"))
     assert "Where the bank comes from" in text and "2019" in text and "{" not in text.split("Where the bank comes from")[1].split("\n\n")[0]
+
+def _anchors(text):
+    """GitHub's heading anchors: lower case, punctuation dropped, spaces to hyphens."""
+    out = set()
+    for line in re.sub(r"```.*?```", "", text, flags=re.S).splitlines():
+        m = re.match(r"^#{1,6}\s+(.*)$", line)
+        if m:
+            title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m.group(1)).replace("`", "")
+            out.add(re.sub(r"[^a-z0-9 _-]", "", title.strip().lower()).replace(" ", "-"))
+    return out
+
+def test_documentation_links_resolve():
+    """Every relative link in the docs points at a file that exists and, where it names one, a heading that exists."""
+    docs = ["README.md", "ROADMAP.md", os.path.join("docs", "ADVANCED.md"), os.path.join("docs", "PAYMENTS_101.md"), os.path.join("directory", "README.md")]
+    checked = 0
+    for doc in docs:
+        text = open(os.path.join(ROOT, doc), encoding="utf-8").read()
+        for target in re.findall(r"\]\(([^)\s]+)\)", text):
+            if target.startswith(("http://", "https://", "mailto:")): continue
+            path, _, anchor = target.partition("#")
+            dest = os.path.normpath(os.path.join(ROOT, os.path.dirname(doc), path)) if path else os.path.join(ROOT, doc)
+            assert os.path.exists(dest), f"{doc}: link to {target} points at nothing"
+            if anchor: assert anchor in _anchors(open(dest, encoding="utf-8").read()), f"{doc}: no heading for #{anchor} in {os.path.relpath(dest, ROOT)}"
+            checked += 1
+    assert checked >= 20
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert len(readme.splitlines()) <= 130 and "https://manojsu.github.io/test-data-gen/" in readme
+    for f in re.findall(r"`((?:config|docs|examples|schemas|reference|directory)/[^`*<>\s]+\.[a-z]+)`", readme + open(os.path.join(ROOT, "docs", "ADVANCED.md"), encoding="utf-8").read()):
+        assert os.path.exists(os.path.join(ROOT, f)) or f in ("config/adapters/my_api.yaml", "directory/banks.csv"), f"the docs name {f}, which does not exist"
+
+def test_pages_workflow_publishes_the_explorer():
+    import yaml
+    wf = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", "pages.yml"), encoding="utf-8"))
+    on = wf.get("on", wf.get(True))                                      # YAML reads a bare "on" as true
+    assert on["push"]["branches"] == ["main"] and "workflow_dispatch" in on
+    assert wf["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"} and wf["concurrency"] == {"group": "pages", "cancel-in-progress": False}
+    steps = wf["jobs"]["build"]["steps"]; runs = " ".join(s.get("run", "") for s in steps); uses = [s.get("uses") for s in steps]
+    assert "pip install -r requirements.txt" in runs and "python -m testdatagen" in runs and "--no-explorer" not in runs
+    assert "cp output/explorer.html _site/index.html" in runs and "_site/.nojekyll" in runs and "actions/upload-pages-artifact@v3" in uses
+    d = wf["jobs"]["deploy"]; assert d["needs"] == "build" and d["environment"]["name"] == "github-pages" and d["steps"][0]["uses"] == "actions/deploy-pages@v4"
+    assert not re.search(r"(src|href)=[\"\']https?://|@import|url\(", explorer.TEMPLATE)          # one file, nothing fetched from elsewhere

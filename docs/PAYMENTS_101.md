@@ -181,4 +181,4 @@ of the cases in this repo is built that way.
 
 - Browse cases: open `output/explorer.html`.
 - Get the cases for a job: `testdatagen pack --list`.
-- Map them to your API: see "Using the cases with your own API" in the [README](../README.md).
+- Map them to your API: see [Using the cases with your own API](ADVANCED.md#using-the-cases-with-your-own-api) in the advanced guide.
