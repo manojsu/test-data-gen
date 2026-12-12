@@ -1,0 +1,147 @@
+"""Reference data: countries, currencies, names and addresses, banks, BIC and IBAN."""
+from .core import *
+EXCLUDE = {"AQ": "no resident banking", "BV": "uninhabited", "HM": "uninhabited",
+           "GS": "no resident banking", "UM": "no resident banking", "TF": "no resident banking",
+           "IO": "no civilian banking", "PN": "no banking infrastructure"}
+RESTRICTED = {"KP", "IR", "CU", "SY"}
+IBAN_PARENT = {c: "FR" for c in "GF GP MQ RE YT NC PF PM WF BL MF".split()}
+IBAN_PARENT.update({"IM": "GB", "JE": "GB", "GG": "GB", "AX": "FI"})
+IBAN_OFFICIAL = set("""AD AE AL AT AZ BA BE BG BH BI BR BY CH CR CY CZ DE DJ DK DO EE EG ES FI FK FO FR GB GE GI GL
+GR GT HN HR HU IE IL IQ IS IT JO KW KZ LB LC LI LT LU LV LY MC MD ME MK MN MR MT MU NI NL NO OM PK PL PS PT QA RO RS
+RU SA SC SD SE SI SK SM SO ST SV TL TN TR UA VA VG XK YE""".split())
+
+def has_iban_spec(cc):
+    try: registry.get_iban_spec(cc); return True
+    except Exception: return False
+
+COUNTRIES = []
+for c in pycountry.countries:
+    COUNTRIES.append((c.alpha_2, getattr(c, "common_name", c.name)))
+COUNTRIES.append(("XK", "Kosovo"))
+COUNTRIES.sort()
+
+def currency(cc):
+    if cc == "XK": return "EUR"
+    try:
+        cur = get_territory_currencies(cc)
+        return cur[0] if cur else None
+    except Exception:
+        return None
+
+POOLS = {
+ "south_asia": ("Aarav Priya Rahul Ananya Imran Fatima Nimal Sunita Arjun Kavya Tariq Meera".split(),
+                "Sharma Patel Khan Perera Rahman Nair Singh Gupta Hossain Fernando Thapa Iyer".split()),
+ "east_asia": ("Wei Lina Hiroshi Yuki Minjun Jiwoo Chen Mei Takumi Sakura Jun Xiu".split(),
+               "Wang Zhang Tanaka Sato Kim Park Liu Chen Suzuki Lee Lin Yamamoto".split()),
+ "se_asia": ("Budi Siti Minh Maria Somchai Aung Dewi Jose Lan Ahmad Putri Rizal".split(),
+             "Santoso Tran Reyes Santos Wijaya Nguyen Suparman Cruz Pham Tan Lim Garcia".split()),
+ "arab": ("Ahmed Fatima Omar Layla Youssef Mariam Khalid Noor Hassan Aisha Tariq Salma".split(),
+          "Al-Sayed Hassan Mansour Haddad Khalil Nasser Al-Farsi Saleh Ibrahim Aziz Darwish Karimi".split()),
+ "africa": ("Kwame Amina Chinedu Wanjiru Thabo Fatou Kofi Zanele Oluwaseun Achieng Moussa Nomsa".split(),
+            "Mensah Okafor Kamau Dlamini Diallo Adeyemi Mwangi Nkosi Traore Otieno Banda Tembo".split()),
+ "latam": ("Carlos Maria Juan Ana Luis Camila Diego Valentina Pedro Lucia Rafael Sofia".split(),
+           "Garcia Rodriguez Silva Fernandez Lopez Souza Martinez Gomez Pereira Ramirez Torres Oliveira".split()),
+ "east_europe": ("Ivan Olga Piotr Katarzyna Andrei Elena Milan Jana Dmitri Natalia Tomas Ivana".split(),
+                 "Novak Kowalski Popescu Ivanov Horvat Petrov Nowak Kovac Ionescu Dvorak Markovic Sokolov".split()),
+ "west": ("James Emma Lukas Sophie Oliver Charlotte Pierre Anna Marco Laura Erik Hannah".split(),
+          "Smith Mueller Martin Jones Rossi Jansen Dubois Taylor Schmidt Andersson Brown Bernard".split()),
+}
+SUBREGION_POOL = {"Southern Asia": "south_asia", "Eastern Asia": "east_asia", "South-Eastern Asia": "se_asia",
+ "Western Asia": "arab", "Northern Africa": "arab", "Eastern Africa": "africa", "Western Africa": "africa",
+ "Middle Africa": "africa", "Southern Africa": "africa", "South America": "latam", "Central America": "latam",
+ "Caribbean": "latam", "Eastern Europe": "east_europe", "Central Asia": "east_europe"}
+CINFO = {}
+CAPITALS = {"AD": "Andorra la Vella", "AX": "Mariehamn", "BL": "Gustavia", "BQ": "Kralendijk", "CW": "Willemstad",
+ "ME": "Podgorica", "MF": "Marigot", "MM": "Naypyidaw", "MO": "Macau", "PS": "Ramallah", "SX": "Philipsburg",
+ "TC": "Cockburn Town", "VA": "Vatican City", "VG": "Road Town", "VI": "Charlotte Amalie", "XK": "Pristina"}
+def cinfo(cc, name):
+    if cc not in CINFO:
+        cap = sub = None
+        for key in (cc, name):
+            try:
+                ci = CountryInfo(key); cap = ci.capital(); sub = ci.subregion(); break
+            except Exception:
+                continue
+        cap = cap or CAPITALS.get(cc)
+        if cap:
+            cap = unicodedata.normalize("NFKD", cap).encode("ascii", "ignore").decode()
+        CINFO[cc] = (cap or "Central District", SUBREGION_POOL.get(sub, "west"), bool(cap))
+    return CINFO[cc]
+
+POSTCODE = {"US": "#####", "CA": "L#L #L#", "GB": "LL# #LL", "IN": "######", "AU": "####", "DE": "#####",
+ "FR": "#####", "JP": "###-####", "BR": "#####-###", "NL": "#### LL", "SG": "######", "IT": "#####", "ES": "#####",
+ "MX": "#####", "CH": "####", "SE": "### ##", "PL": "##-###", "CN": "######", "KR": "#####", "ZA": "####", "NZ": "####"}
+def postcode(cc):
+    f = POSTCODE.get(cc)
+    if not f: return None
+    out = ""
+    for i, ch in enumerate(f):
+        if ch == "#": out += R.choice("123456789") if i == 0 else R.choice(string.digits)
+        elif ch == "L": out += R.choice("ABCEGHJKLMNPRSTVXY")
+        else: out += ch
+    return out
+
+STREETS = "Main Market Station Church Park Harbour Garden Lake Hill River Victoria Independence".split()
+def party(cc, name, kind="person"):
+    from .identifiers import TAXID
+    town, pool, _ = cinfo(cc, name)
+    first, last = POOLS[pool]
+    if kind == "person":
+        nm = f"{R.choice(first)} {R.choice(last)}"
+    else:
+        nm = f"{R.choice(last)} {R.choice(['Trading','Holdings','Logistics','Imports','Textiles','Foods','Engineering'])} {R.choice(['Ltd','LLC','Inc','SA','Co'])}"
+    adr = {"StrtNm": f"{R.choice(STREETS)} {R.choice(['Street','Road','Avenue'])}", "BldgNb": str(R.randint(1, 499))}
+    pc = postcode(cc)
+    if pc: adr["PstCd"] = pc
+    adr["TwnNm"] = town; adr["Ctry"] = cc
+    p = {"Nm": nm, "PstlAdr": adr}
+    if cc in TAXID and TAXID[cc]["default"]:
+        t = TAXID[cc]["business" if kind == "company" else "person"]
+        p["Id"] = {"OrgId" if kind == "company" else "PrvtId": {"Othr": {"Id": t["gen"](), "SchmeNm": {"Cd": t["code"]}}}}
+    return p
+
+try:
+    BIC_OVR = json.load(open("bic_overrides.json"))
+except Exception:
+    BIC_OVR = {}
+def syn_bic(cc, eleven=False):
+    b = letters(4) + cc + "".join(R.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(2))
+    return b + (R.choice(["XXX", letters(3)]) if eleven else "")
+try:
+    REF = json.load(open(os.path.join(ROOT, "reference", "banks.json"), encoding="utf-8"))["banks"]
+except Exception:
+    REF = {}
+def pick_bank(cc, eleven=False):
+    """returns (bic, bank_name_or_None, source_label). Real banks come from reference/banks.json."""
+    if BIC_OVR.get(cc): return R.choice(BIC_OVR[cc]), None, "override file"
+    if REF.get(cc):
+        b = R.choice(REF[cc])
+        lab = "real bank (curated)" if b["selection"] == "curated" else "real bank (auto-selected from 2019 snapshot, unverified)"
+        return b["bic"] + ("XXX" if eleven else ""), b["name"], lab
+    return syn_bic(cc, eleven), None, "synthetic (no reference bank for this country)"
+
+def iban_check(cc, bban):
+    num = "".join(str(int(ch, 36)) for ch in (bban + cc + "00"))
+    return f"{98 - int(num) % 97:02d}"
+def bban_from_spec(spec):
+    out = ""
+    for n, t in re.findall(r"(\d+)!?([nace])", spec.bban_spec):
+        n = int(n)
+        out += digits(n) if t == "n" else letters(n) if t == "a" else "".join(R.choice(UP + string.digits) for _ in range(n))
+    return out
+def gen_iban(cc):
+    """returns (iban, real_bic_or_None, iban_country, real_bank_name_or_None)"""
+    pc = IBAN_PARENT.get(cc, cc)
+    spec = registry.get_iban_spec(pc)
+    for _ in range(60):
+        try:
+            i = IBAN.random(country_code=pc, random=R); s = str(i)
+            if len(set(s[4:])) < 4: raise ValueError
+            bic = str(i.bic) if i.bic else None
+            bname = (getattr(i, "bank_name", None) or None) if bic else None
+        except Exception:
+            b = bban_from_spec(spec); s = pc + iban_check(pc, b) + b; bic = bname = None
+        if std_iban.is_valid(s) and len(s) == spec.iban_length:
+            return s, bic, pc, bname
+    b = bban_from_spec(spec)
+    return pc + iban_check(pc, b) + b, None, pc, None

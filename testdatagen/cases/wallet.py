@@ -1,0 +1,66 @@
+"""Mobile wallet cases."""
+from ..core import *
+from ..refdata import *
+from ..identifiers import *
+from ..schemes import *
+from ..records import *
+WALLETS = {"KE": "M-PESA", "TZ": "M-Pesa", "UG": "MTN MoMo", "GH": "MTN MoMo", "RW": "MTN MoMo", "PH": "GCash", "BD": "bKash",
+ "PK": "JazzCash", "IN": "Paytm", "CN": "Alipay", "ID": "GoPay", "MY": "Touch 'n Go eWallet", "TH": "TrueMoney", "VN": "MoMo",
+ "SN": "Orange Money", "CI": "Orange Money", "ML": "Orange Money", "CM": "MTN MoMo", "ZM": "MTN MoMo", "ZW": "EcoCash",
+ "MZ": "M-Pesa", "ET": "telebirr", "EG": "Vodafone Cash", "NP": "eSewa", "KH": "Wing", "MM": "Wave Money", "BR": "PicPay",
+ "MX": "Mercado Pago", "AR": "Mercado Pago", "CO": "Nequi", "PE": "Yape", "HK": "AlipayHK", "SG": "GrabPay", "KR": "KakaoPay", "JP": "PayPay"}
+MOB = (pn.PhoneNumberType.MOBILE, pn.PhoneNumberType.FIXED_LINE_OR_MOBILE)
+def mobile(cc):
+    ex = pn.example_number_for_type(cc, pn.PhoneNumberType.MOBILE)
+    if ex is None: return None
+    nat = str(ex.national_number); lead = "0" * (ex.number_of_leading_zeros or 1) if ex.italian_leading_zero else ""
+    for _ in range(300):
+        k = min(5, len(nat) - 2); cand = nat[:-k] + digits(k)
+        try: n = pn.parse(f"+{ex.country_code}{lead}{cand}")
+        except Exception: continue
+        if pn.is_valid_number_for_region(n, cc) and pn.number_type(n) in MOB:
+            return str(ex.country_code), lead + cand
+    return str(ex.country_code), lead + nat
+def wallet_cases(cc, cname):
+    CTX["axis"] = "wallet"
+    rail = "wallet"
+    m = mobile(cc)
+    if not m: return False
+    prov = WALLETS.get(cc)
+    conf = "high" if prov else "medium"
+    COVER_SCHEME[(cc, rail)] = f"Mobile number proxy (+{m[0]})" + (f", {prov}" if prov else "")
+    ARCH[(cc, rail)] = "WALLET_KNOWN_SCHEME" if prov else "WALLET_GENERIC_MOBILE"
+    note = "" if prov else "No well-known wallet scheme assumed for this country; wallet availability is platform-dependent. Number is valid for the national mobile plan."
+    def build(kind="person"):
+        code, nat = mobile(cc)
+        return ({"Cdtr": party(cc, cname, kind),
+                 "CdtrAcct": {"Id": {"Othr": {"Id": code + nat, "SchmeNm": {"Prtry": "WALLET"}}}, "Ccy": CCY[cc],
+                              "Prxy": {"Tp": {"Cd": "MBNO"}, "Id": f"+{code}-{nat}"}}},
+                {"wallet_provider": prov or "GENERIC_MOBILE_WALLET"})
+    base, ex = build(); rec(cc, cname, rail, "VALID_MOBILE_WALLET", base, conf, notes=note, extra=ex)
+    b2, ex2 = build(); rec(cc, cname, rail, "VALID_MOBILE_WALLET_2", b2, conf, notes=note, extra=ex2)
+    code, nat = getp(base, P_PRXID)[1:].split("-")
+    oc, on = ("44", "7400123456") if code != "44" else ("91", "9876543210")
+    tests = [
+        ("MSISDN_MISSING_PLUS", f"{code}-{nat}", "Phone number must start with + and country code", B_SCHEMA),
+        ("MSISDN_MISSING_HYPHEN", f"+{code}{nat}", "ISO 20022 PhoneNumber format requires a hyphen after the country code (+CC-NNN)", B_SCHEMA),
+        ("MSISDN_TOO_SHORT", f"+{code}-{nat[:-3]}", f"Mobile number too short for the {cc} numbering plan", B_PHONE),
+        ("MSISDN_TOO_LONG", f"+{code}-{nat}{digits(4)}", f"Mobile number too long for the {cc} numbering plan", B_PHONE),
+        ("MSISDN_NON_NUMERIC", f"+{code}-{nat[:-3]}ABC", "Mobile number contains letters", B_SCHEMA),
+        ("MSISDN_COUNTRY_MISMATCH", f"+{oc}-{on}", f"Mobile number country code +{oc} does not match wallet country {cc}", B_PLAT)]
+    for sc, v, why, basis in tests:
+        try:
+            bad = pn.parse(v.replace("-", "") if v.startswith("+") else "+" + v.replace("-", ""))
+            if sc in ("MSISDN_TOO_SHORT", "MSISDN_TOO_LONG") and pn.is_valid_number_for_region(bad, cc): continue
+        except Exception: pass
+        neg(cc, cname, rail, base, conf, sc, P_PRXID, v, why, basis, extra=ex)
+    fx = pn.example_number_for_type(cc, pn.PhoneNumberType.FIXED_LINE)
+    if fx and pn.number_type(fx) == pn.PhoneNumberType.FIXED_LINE:
+        neg(cc, cname, rail, base, conf, "MSISDN_IS_LANDLINE", P_PRXID, f"+{fx.country_code}-{fx.national_number}", "Number is a fixed line, not a mobile number; cannot hold a mobile wallet", B_PHONE, extra=ex)
+    neg(cc, cname, rail, base, conf, "PROXY_TYPE_MISSING", P_PRXY + ("Tp",), DEL, "Proxy type is mandatory when a proxy is supplied", B_SCHEMA, extra=ex)
+    neg(cc, cname, rail, base, conf, "PROXY_TYPE_MISMATCH", P_PRXY + ("Tp",), {"Cd": "EMAL"}, "Proxy type EMAL (email) does not match a phone-number proxy value", B_PLAT, extra=ex)
+    neg(cc, cname, rail, base, conf, "WALLET_ID_MISSING", ("CdtrAcct",), DEL, "Wallet identifier is missing", B_SCHEMA, extra=ex)
+    neg(cc, cname, rail, base, conf, "BUSINESS_BENEFICIARY_ON_WALLET", ("Cdtr",), party(cc, cname, "company"),
+        "Mobile wallets are normally personal accounts; beneficiary is a business", B_PLAT,
+        "Merchant wallets exist in some markets; expected result depends on the wallet partner.", ex, "beneficiary_type", "business")
+    return True
