@@ -1,0 +1,50 @@
+# Example adapter for an API where the payee is created first and the payment refers to it by ID.
+# See example_payment_api.yaml for how the mapping works, and examples/two_step_platform.py for the executor.
+name: example_two_step_payment_api
+dataset: payments
+
+# How to create the payee, and where its ID goes in the payment payload.
+payee:
+  adapter: example_payee_api.yaml         # a beneficiaries adapter, relative to this file
+  id_field: payeeId
+
+request:
+  method: POST
+  url: "{{baseUrl}}/v2/payments"
+  headers: {Content-Type: application/json, Authorization: "Bearer {{token}}"}
+
+fields:
+  reference: PmtId/EndToEndId
+  trackingId: PmtId/UETR
+  executionDate: {from: ReqdExctnDt/Dt, transform: no_dashes}          # 2027-01-05 -> 20270105
+  amount.value: InstdAmt/value | EqvtAmt/Amt/value
+  amount.currency: InstdAmt/Ccy | EqvtAmt/Amt/Ccy
+  # An enum your API spells differently. A value with no entry is sent unchanged, so an invalid code stays invalid.
+  fees: {from: ChrgBr, map: {SHAR: shared, DEBT: payer_pays, CRED: payee_pays}}
+  purposeCode: Purp/Cd
+  paymentReference: {from: RmtInf/Ustrd, transform: join}              # a list of lines -> one string
+  rail: "@rail"
+  # One ISO name split over two fields.
+  payer.firstName: {from: Dbtr/Nm, transform: first_word}
+  payer.lastName: {from: Dbtr/Nm, transform: rest_words}
+  payer.country: Dbtr/PstlAdr/Ctry
+  payer.accountNumber: DbtrAcct/Id/Othr/Id
+
+constants:
+  channel: API
+
+response:
+  accepted_status: [200, 201, 202]
+  rejected_status: [400, 422]
+  error_code_path: error.code
+
+# Your system has no "warning" answer: say how it responds to cases that expect one (warning | accepted | rejected | any).
+warn_means: any
+
+error_map:
+  AC01: [ERR_INVALID_ACCOUNT, ERR_BAD_IBAN]
+  RC01: [ERR_UNKNOWN_BIC]
+  RC04: [ERR_MISSING_BANK]
+  BE22: [ERR_MISSING_NAME]
+  AM01: [ERR_INVALID_AMOUNT]
+  AM12: [ERR_INVALID_AMOUNT]

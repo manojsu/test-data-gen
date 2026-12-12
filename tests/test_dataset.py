@@ -632,3 +632,131 @@ def test_config_lookup_prefers_the_working_directory(tmp_path, monkeypatch):
     assert (tmp_path / "config" / "adapters" / "example_payment_api.yaml").exists() and (tmp_path / "directory").is_dir()
     (tmp_path / "config" / "policy.yaml").write_text("changed")
     assert init.main([]) == 0 and (tmp_path / "config" / "policy.yaml").read_text() == "changed"     # init never overwrites without --force
+
+EXAMPLES = os.path.join(ROOT, "examples")
+
+def test_runner_polls_recalls_and_compares_what_happened_after_acceptance(payments):
+    """The mock clearing replays mock_plan.json by UETR; every lifecycle case on a priority corridor must come out as expected."""
+    spec = os.path.join(EXAMPLES, "mock_clearing.py") + ":execute"
+    mod = runner.load_module(spec); mod.CLEARING = __import__("testdatagen.mockclearing", fromlist=["x"]).MockClearing(lifecycle_plan(payments))
+    hooks = runner.load_hooks(mod); assert set(hooks) == {"poll", "recall"}
+    a = adp.load(os.path.join(ADAPTERS, "example_payment_api.yaml"))
+    cases = [r for r in payments if r["destination_country"] == "GB" and r["rail"] == "wire" and (r["axis"] == "lifecycle" or r["scenario"] == "VALID_PAYMENT")]
+    card = runner.run(cases, mod.execute, a, today=datetime.date(2027, 3, 10), run_id="life", hooks=hooks, poll_interval=0)
+    by = {r["test_id"]: r for r in card.results}
+    assert card.ok, [r for r in card.results if not r["passed"]][:3]
+    assert by["PAY-CA-GB-wire-LIFECYCLE_RETURN_ACCOUNT_CLOSED"]["actual"] | {"detail": ""} == {"status": "ACCEPTED", "error_code": None, "detail": "", "outcome": "RETURNED",
+                                                                                      "statuses": ["ACTC", "ACCP", "ACSP"], "reason_code": "AC04"}
+    assert by["PAY-CA-GB-wire-LIFECYCLE_RECALL_ACCEPTED"]["actual"]["outcome"] == "CANCELLED_AND_RETURNED"
+    assert by["PAY-CA-GB-wire-LIFECYCLE_PENDING_THEN_COMPLETED"]["actual"]["statuses"] == ["ACTC", "ACCP", "PDNG", "ACSP", "ACCC"]
+    assert by["PAY-CA-GB-wire-LIFECYCLE_DUPLICATE_SUBMISSION"]["actual"]["error_code"] == "DUPL"
+    # without recall() the recall cases are judged on acceptance only, and the scorecard says so
+    mod.CLEARING = type(mod.CLEARING)(lifecycle_plan(payments)); mod.STATE.clear()
+    card = runner.run(cases, mod.execute, a, today=datetime.date(2027, 3, 10), run_id="life2", hooks={"poll": mod.poll}, poll_interval=0)
+    assert card.ok and any("recall" in n for n in card.notes)
+    # a system that never decides, and one that answers PENDING without offering poll()
+    one = cases[:1]; A = runner.ActualOutcome
+    stuck = runner.run(one, lambda p: A("PENDING", handle="x"), a, hooks={"poll": lambda h: A("PENDING")}, poll_interval=0, poll_timeout=0.01)
+    assert stuck.results[0]["actual"]["status"] == "TIMEOUT" and not stuck.ok
+    assert runner.run(one, lambda p: A("PENDING", handle="x"), a).results[0]["actual"]["status"] == "NO_ANSWER"
+
+def lifecycle_plan(payments):
+    from testdatagen import lifecycle
+    return lifecycle.mock_plan(payments)
+
+def test_runner_judges_lifecycle_and_warnings():
+    A = runner.ActualOutcome
+    life = {"expected_result": "PASS", "lifecycle": {"outcome": "RETURNED", "status_sequence": ["ACTC", "ACCP", "ACSP"], "messages": [{"type": "pacs.004", "reason_code": "AC04"}]}}
+    assert runner.judge(life, A("ACCEPTED"))[0]                                                  # nothing reported after acceptance: nothing compared
+    assert runner.judge(life, A("ACCEPTED", outcome="RETURNED", reason_code="AC04", statuses=["ACTC", "ACCP", "ACSP"]))[0]
+    assert "ended as COMPLETED" in runner.judge(life, A("ACCEPTED", outcome="COMPLETED"))[1]
+    assert "reason AC06" in runner.judge(life, A("ACCEPTED", outcome="RETURNED", reason_code="AC06"))[1]
+    assert "status sequence" in runner.judge(life, A("ACCEPTED", statuses=["ACTC"]))[1]
+    assert runner.judge(life, A("ACCEPTED", outcome="COMPLETED"), recalled=False)[0]
+    down = {"expected_result": "PASS", "lifecycle": {"outcome": "REJECTED_DOWNSTREAM", "status_sequence": [], "messages": []}}
+    assert "outcome REJECTED_DOWNSTREAM" in runner.judge(down, A("REJECTED", "AG01"))[1]
+    warn = {"expected_result": "WARN"}
+    assert runner.judge(warn, A("WARNING"))[0] and not runner.judge(warn, A("REJECTED"))[0]
+    assert runner.judge(warn, A("REJECTED"), warn_means="rejected")[0] and not runner.judge(warn, A("ACCEPTED"), warn_means="rejected")[0]
+    assert runner.judge(warn, A("ACCEPTED"), {"warn_means": "any"})[0] and runner.judge(warn, A("REJECTED"), {"warn_means": "any"})[0]
+    assert not runner.judge(warn, A("ACCEPTED"), {"warn_means": "any"}, warn_means="rejected")[0]      # the command line wins over the adapter
+
+def test_runner_creates_the_payee_first_and_always_cleans_up(payments):
+    spec = os.path.join(EXAMPLES, "two_step_platform.py") + ":execute"
+    mod = runner.load_module(spec); hooks = runner.load_hooks(mod); assert set(hooks) == {"create_payee", "delete_payee"}
+    a = adp.load(os.path.join(ADAPTERS, "example_two_step_payment_api.yaml"))
+    cases = [r for r in tiers.select(payments, "standard") if r["destination_country"] == "DE" and r["rail"] == "wire"]
+    seen = []
+    def execute(payload):
+        seen.append(payload); return mod.execute(payload)
+    card = runner.run(cases, execute, a, today=datetime.date(2027, 3, 10), run_id="two", hooks=hooks)
+    assert seen and all(p["payeeId"].startswith("payee-") and "payee" not in p for p in seen)
+    assert mod.PAYEES == {} and not card.cleanup_failures                                   # nothing left behind
+    by = {r["test_id"]: r for r in card.results}
+    assert by["PAY-CA-DE-wire-VALID_PAYMENT-CAD-EUR-I2I-small-SHAR"]["passed"] and by["PAY-CA-DE-wire-AMOUNT_NOT_NUMERIC"]["passed"]
+    # a payee the system refuses is the system's answer to the case, and the payment is never sent
+    refuse = dict(hooks, create_payee=lambda p: runner.ActualOutcome("REJECTED", "ERR_BAD_IBAN"))
+    n = len(seen); card = runner.run(cases[:3], execute, a, hooks=refuse)
+    assert len(seen) == n and all(r["actual"].get("stage") == "payee creation" for r in card.results)
+    assert "(at payee creation)" in next(r["why"] for r in card.results if r["expected"]["result"] == "PASS")
+    # cleanup runs when the payment call blows up, and a failed cleanup is reported and fails the run
+    def boom(payload): raise RuntimeError("down")
+    card = runner.run(cases[:2], boom, a, hooks=hooks)
+    assert mod.PAYEES == {} and card.passed == 0
+    def cannot_delete(h): raise RuntimeError("409")
+    card = runner.run([by_id(cases, "PAY-CA-DE-wire-VALID_PAYMENT-CAD-EUR-I2I-small-SHAR")], execute, a, hooks=dict(hooks, delete_payee=cannot_delete))
+    assert card.passed == 1 and len(card.cleanup_failures) == 1 and not card.ok and "could not be deleted" in card.text()
+    mod.PAYEES.clear()
+
+def by_id(cases, tid): return next(c for c in cases if c["test_id"] == tid)
+
+def test_run_fails_closed_in_strict_safe_mode_and_flags_stale_banks(records, payments):
+    cases = [r for r in tiers.select(records, "smoke") if r["destination_country"] in ("US", "IN")]
+    assert any(c["collision_safe"] for c in cases) and any(not c["collision_safe"] for c in cases)
+    keep, skipped, note = runner.safety(cases, strict=True)
+    assert keep and all(c["collision_safe"] for c in keep) and len(keep) + len(skipped) == len(cases) and "skipped" in note
+    keep, skipped, note = runner.safety(cases)
+    assert keep == cases and not skipped and "could belong to a real customer" in note
+    assert runner.safety([c for c in cases if c["collision_safe"]]) == ([c for c in cases if c["collision_safe"]], [], None)
+    # every payment case says where its bank came from, and a valid case rejected on an unverified bank is called out
+    wires = [p for p in payments if p["rail"] == "wire" and p["scenario"] == "VALID_PAYMENT"]
+    assert all(p["bank_reference"] for p in wires)
+    stale = next(p for p in wires if "2019 snapshot" in p["bank_reference"]); fresh = next(p for p in wires if p["bank_reference"] == "real bank (curated)")
+    assert runner.stale_bank(stale) and not runner.stale_bank(fresh)
+    card = runner.run([stale, fresh], lambda p: runner.ActualOutcome("REJECTED", "ERR_UNKNOWN_BIC"), materialize=False)
+    assert card.passed == 0 and "1 of the failures" in card.text() and "2019 snapshot" in card.text()
+    j = card.to_json()
+    assert len(j["results"]) == 2 and j["results"][0]["test_id"] == stale["test_id"] and j["notes"] and j["skipped"] == []
+
+def test_adapter_transforms_keep_broken_values_broken(payments):
+    a = adp.load(os.path.join(ADAPTERS, "example_two_step_payment_api.yaml"))
+    ok = by_id(payments, "PAY-CA-DE-wire-VALID_PAYMENT-CAD-EUR-I2I-small-SHAR"); p = adp.payload(ok, a)
+    first, _, rest = ok["payment"]["Dbtr"]["Nm"].partition(" ")
+    assert p["payer"] == {"firstName": first, "lastName": rest, "country": "CA", "accountNumber": ok["payment"]["DbtrAcct"]["Id"]["Othr"]["Id"]}
+    assert p["fees"] == "shared" and p["executionDate"] == ok["payment"]["ReqdExctnDt"]["Dt"].replace("-", "") and isinstance(p["paymentReference"], str)
+    assert adp.payload(by_id(payments, "PAY-CA-DE-wire-CHARGE_BEARER_INVALID_CODE"), a)["fees"] == "OUR"   # no entry: sent as is
+    assert "fees" not in adp.payload(by_id(payments, "PAY-CA-DE-wire-CHARGE_BEARER_MISSING"), a)                                              # missing stays missing
+    v = lambda rec, src: adp.value(rec, src, {})
+    assert v({}, {"from": "@x", "default": "d"}) == "d" and v({"x": "a b c"}, {"from": "@x", "transform": ["last_word", "upper"]}) == "C"
+    assert v({"x": "Cher"}, {"from": "@x", "transform": "rest_words"}) is None and v({"x": "Cher"}, {"from": "@x", "transform": "first_word"}) == "Cher"
+    assert v({"x": "12.50"}, {"from": "@x", "transform": "number"}) == 12.5 and v({"x": "ten"}, {"from": "@x", "transform": "number"}) == "ten"
+    assert v({"x": "+1-416 555"}, {"from": "@x", "transform": "digits_only"}) == "1416555" and v({"x": ["a", "b"]}, {"from": "@x", "transform": "first"}) == "a"
+
+def test_adapter_check_finds_what_cannot_work(tmp_path, records, payments):
+    std = tiers.select(payments, "standard"); universe = set().union(*(describe._view(c).keys() for c in tiers.select(records, "standard")))
+    for name in ("example_payment_api.yaml", "example_payee_api.yaml", "example_two_step_payment_api.yaml"):
+        a = adp.load(os.path.join(ADAPTERS, name))
+        res = adp.check(a, std if a["dataset"] == "payments" else tiers.select(records, "standard"), universe)
+        assert res["errors"] == [], (name, res["errors"])                                   # the shipped examples are clean
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("name: bad\ndataset: payments\nfields:\n  amount: InstdAmt/valu\n  fees: {from: ChrgBr, default: SHAR, map: {SHAR: shared}}\n"
+                   "  payee: Cdtr/Nm\nerror_map: {ZZ99: [X], AM01: [ERR]}\n")
+    res = adp.check(adp.load(str(bad)), std, universe)
+    assert any("amount" in e and "InstdAmt/value" in e for e in res["errors"]) and any("ZZ99" in e for e in res["errors"])
+    assert any("fees" in w and "test a missing value" in w for w in res["warnings"])        # the default hides CHARGE_BEARER_MISSING
+    assert any("fees" in w and "DEBT" in w for w in res["warnings"])                        # a valid value the map does not translate
+    assert any("does not send" in w for w in res["warnings"]) and any("error_map has no entry" in i for i in res["info"])
+    for text, msg in (("name: x\ndataset: payments\nfields: {a: {from: Cdtr/Nm, transform: shout}}\n", "unknown transform"),
+                      ("name: x\ndataset: beneficiaries\nfields: {a: Cdtr/Nm}\npayee: {id_field: p}\n", "only applies to a payments adapter")):
+        bad.write_text(text)
+        with pytest.raises(ValueError, match=msg): adp.load(str(bad))

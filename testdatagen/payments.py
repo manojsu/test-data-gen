@@ -221,7 +221,8 @@ def build(bases, archetype_of, priority):
                     rec_ = co if btype == "business" else ind
                     return rec_, {"origin_country": oc, "source_currency": c["source"], "destination_country": cc, "country_name": cname,
                                   "target_currency": c["target"], "rail": rail, "archetype": archetype_of(cc, rail), "sender_type": c["sender"],
-                                  "beneficiary_type": btype, "amount_tier": c["tier"], "confidence": rec_["confidence"]}
+                                  "beneficiary_type": btype, "amount_tier": c["tier"], "confidence": rec_["confidence"],
+                                  "bank_reference": rec_.get("bank_reference", "")}
                 cs = combos(oc, o, cc, rail)
                 if not enabled:
                     # A switched-off origin yields one refusal per priority destination on the wire rail, nothing else.
