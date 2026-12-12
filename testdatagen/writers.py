@@ -33,3 +33,29 @@ def write(out, records):
             w.writerow([cc, cname, rail, c["archetype"], COVER_SCHEME.get((cc, rail), ""), c["confidence"], c["PASS"], c["FAIL"], c["WARN"]])
     with open(f"{out}/skipped.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f); w.writerow(["country", "country_name", "reason"]); w.writerows(SKIPPED)
+
+def write_payments(out, payments):
+    os.makedirs(out, exist_ok=True)
+    with open(f"{out}/payments.json", "w", encoding="utf-8") as f:
+        json.dump(payments, f, ensure_ascii=False, indent=1)
+    rows = [flat(r) for r in payments]
+    cols = []
+    for r in rows:
+        for k in r:
+            if k not in cols: cols.append(k)
+    nested = lambda c: c.startswith("payment.") or c.startswith("beneficiary.")
+    head = [c for c in cols if not nested(c)] + sorted(c for c in cols if nested(c))
+    with open(f"{out}/payments.csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=head); w.writeheader(); w.writerows(rows)
+
+def write_xml(out, records, kinds):
+    """One file per record and message type. pacs.008 is written for the wire rail only."""
+    from . import instruction, xmlout
+    n = 0
+    for kind in kinds:
+        d = os.path.join(out, "xml", kind); os.makedirs(d, exist_ok=True)
+        for r in records:
+            if kind == "pacs.008" and r["rail"] != "wire": continue
+            with open(os.path.join(d, r["test_id"] + ".xml"), "w", encoding="utf-8") as f:
+                f.write(xmlout.to_xml(kind, instruction.BUILDERS[kind](r))); n += 1
+    return n

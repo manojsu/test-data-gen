@@ -52,6 +52,10 @@ ALIASES = {
      K("ABN", ("Cd", "COTX"), "id", lambda cc, n: until(lambda: nzdigits(11), au_abn.is_valid), "business", au_abn.is_valid)]),
 }
 
+def acct_id(v):
+    """Account identifier (Max34Text) for an alias: the key itself, shortened when it is longer than 34 characters."""
+    return v if len(v) <= 34 else v.replace("-", "")[:34]
+
 def alias_cases(cc, cname):
     if cc not in ALIASES: return
     CTX["axis"] = "alias"; rail = "wallet"
@@ -61,12 +65,12 @@ def alias_cases(cc, cname):
     for k in keys:
         val = k["gen"](cc, cname); bt = k["btype"]; tag = f"{code}_{k['label']}"
         base = {"Cdtr": party(cc, cname, "company" if bt == "business" else "person"),
-                "CdtrAcct": {"Id": {"Othr": {"Id": val, "SchmeNm": {"Prtry": code}}}, "Ccy": CCY[cc],
+                "CdtrAcct": {"Id": {"Othr": {"Id": acct_id(val), "SchmeNm": {"Prtry": code}}}, "Ccy": CCY[cc],
                              "Prxy": {"Tp": {k["tp"][0]: k["tp"][1]}, "Id": val}}}
         rec(cc, cname, rail, f"VALID_{tag}", base, conf, notes=note, extra=ex, btype=bt)
         def N(sc, v, why, basis=B_ALIAS, path=P_PRXID):
             b = copy.deepcopy(base); setp(b, path, v)
-            if path == P_PRXID: setp(b, P_ACCT, v)
+            if path == P_PRXID: setp(b, P_ACCT, acct_id(v))
             rec(cc, cname, rail, f"{tag}_{sc}", b, conf, "FAIL", why, xp(path), basis, extra=ex, btype=bt)
         kind = k["kind"]
         if kind == "id":
@@ -92,7 +96,7 @@ def alias_cases(cc, cname):
         N("PROXY_TYPE_MISMATCH", wrong, f"Proxy type {wrong['Cd']} does not match the key value", B_PLAT, P_PRXY + ("Tp",))
     if any(k["btype"] == "individual" and k["kind"] == "id" for k in keys) and any(k["btype"] == "business" for k in keys):
         pk = next(k for k in keys if k["btype"] == "individual" and k["kind"] == "id")
-        b = {"Cdtr": party(cc, cname, "company"), "CdtrAcct": {"Id": {"Othr": {"Id": (v := pk["gen"](cc, cname)), "SchmeNm": {"Prtry": code}}}, "Ccy": CCY[cc],
+        b = {"Cdtr": party(cc, cname, "company"), "CdtrAcct": {"Id": {"Othr": {"Id": acct_id(v := pk["gen"](cc, cname)), "SchmeNm": {"Prtry": code}}}, "Ccy": CCY[cc],
              "Prxy": {"Tp": {pk["tp"][0]: pk["tp"][1]}, "Id": v}}}
         rec(cc, cname, rail, f"{code}_PERSONAL_KEY_ON_BUSINESS", b, conf, "FAIL", f"Business beneficiary addressed by a personal {scheme} key",
             xp(P_PRXY), B_PLAT, extra=ex, btype="business")

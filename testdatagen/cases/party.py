@@ -18,19 +18,19 @@ def party_cases(cc, cname, base, rail, conf):
     rec(cc, cname, rail, "VALID_MINIMUM_ADDRESS", mn, conf, notes="Town and country only: the CBPR+ minimum.")
     N = lambda sc, path, v, why, basis, notes="": neg(cc, cname, rail, b, conf, sc, path, v, why, basis, notes)
     N("NAME_MISSING", P_NM, DEL, "Beneficiary name is missing", B_CBPR)
-    N("NAME_BLANK", P_NM, "   ", "Beneficiary name is blank", B_SCHEMA)
+    N("NAME_BLANK", P_NM, "   ", "Beneficiary name is blank (spaces only pass the schema length check)", B_CBPR)
     N("NAME_EXCEEDS_140_CHARS", P_NM, "A" * 141, "Beneficiary name longer than 140 characters (Max140Text)", B_SCHEMA)
-    N("NAME_CONTROL_CHARACTERS", P_NM, "John\tSmith\u0007", "Name contains control characters", B_CBPR)
+    N("NAME_CONTROL_CHARACTERS", P_NM, "John\tSmith\u0007", "Name contains a control character, which XML cannot carry", B_SCHEMA)
     N("NAME_EMOJI", P_NM, "John Smith \U0001F600", "Name contains characters outside the permitted character set", B_CBPR)
     N("COUNTRY_MISSING", P_ADR + ("Ctry",), DEL, "Country is mandatory in the postal address", B_CBPR)
-    N("COUNTRY_CODE_INVALID", P_ADR + ("Ctry",), "UK" if cc == "GB" else "ZZ", "Country code is not an ISO 3166-1 alpha-2 code" + (" (UK is not the ISO code for the United Kingdom; GB is)" if cc == "GB" else ""), B_SCHEMA)
+    N("COUNTRY_CODE_INVALID", P_ADR + ("Ctry",), "UK" if cc == "GB" else "ZZ", "Country code is not an ISO 3166-1 alpha-2 code" + (" (UK is not the ISO code for the United Kingdom; GB is)" if cc == "GB" else "") + "; two capital letters pass the schema pattern", B_CODES)
     N("COUNTRY_CODE_LOWERCASE", P_ADR + ("Ctry",), cc.lower(), "Country code must be two upper-case letters", B_SCHEMA)
     a3 = pycountry.countries.get(alpha_2=cc)
     N("COUNTRY_CODE_ALPHA3", P_ADR + ("Ctry",), a3.alpha_3 if a3 else "XKX", "Country code must be alpha-2, alpha-3 supplied", B_SCHEMA)
     N("COUNTRY_MISMATCH_WITH_DESTINATION", P_ADR + ("Ctry",), "DE" if cc != "DE" else "FR", "Beneficiary address country differs from destination country; some corridors require a resident beneficiary", B_PLAT,
       "Often legitimate (non-resident account holders); expected result depends on corridor rules.")
     N("TOWN_MISSING", P_ADR + ("TwnNm",), DEL, "Town name is mandatory in the postal address", B_CBPR)
-    N("TOWN_EXCEEDS_35_CHARS", P_ADR + ("TwnNm",), "T" * 36, "Town name longer than 35 characters (CBPR+ limit)", B_CBPR)
+    N("TOWN_EXCEEDS_35_CHARS", P_ADR + ("TwnNm",), "T" * 36, "Town name longer than 35 characters (Max35Text)", B_SCHEMA)
     N("ADDRESS_UNSTRUCTURED_ONLY", P_ADR, {"AdrLine": [f"{a['BldgNb']} {a['StrtNm']}", f"{a['TwnNm']} {cc}"]}, "Fully unstructured address (address lines only) is rejected since 14 November 2026", B_CBPR)
     N("ADDRESS_LINE_EXCEEDS_70_CHARS", P_ADR, {"TwnNm": a["TwnNm"], "Ctry": cc, "AdrLine": ["L" * 71]}, "Address line longer than 70 characters", B_SCHEMA)
     N("ADDRESS_THREE_LINES_IN_HYBRID", P_ADR, {"TwnNm": a["TwnNm"], "Ctry": cc, "AdrLine": ["Line 1", "Line 2", "Line 3"]}, "Hybrid address allows at most two address lines", B_CBPR)
@@ -39,7 +39,7 @@ def party_cases(cc, cname, base, rail, conf):
     if cc in POSTCODE:
         N("POSTCODE_FORMAT_INVALID", P_ADR + ("PstCd",), "AB" if "#" in POSTCODE[cc][:2] else "12345678", f"Post code does not match the {cc} format {POSTCODE[cc]} (#=digit, L=letter)", B_PLAT)
     if ("CdtrAcct",) and "CdtrAcct" in b:
-        N("CURRENCY_CODE_INVALID", P_CCY, "ABC", "Currency is not an active ISO 4217 code", B_SCHEMA)
+        N("CURRENCY_CODE_INVALID", P_CCY, "ABC", "Currency is not an ISO 4217 code; three capital letters pass the schema pattern", B_CODES)
         N("CURRENCY_CODE_LOWERCASE", P_CCY, CCY[cc].lower(), "Currency code must be three upper-case letters", B_SCHEMA)
         N("CURRENCY_CODE_NUMERIC", P_CCY, "840", "Currency must be the alphabetic ISO 4217 code, numeric code supplied", B_SCHEMA)
     if cc in RESTRICTED:

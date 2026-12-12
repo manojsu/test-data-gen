@@ -10,7 +10,7 @@ from .cases.party import party_cases
 from .cases.identification import type_cases
 from .cases.alias import alias_cases
 from .cases.namematch import name_match_cases
-from . import tiers, policy
+from . import tiers, policy, payments
 
 BANK_RAILS = ("wire", "bank_account")
 
@@ -22,7 +22,7 @@ def archetype(cc, rail):
 
 def build(seed_value):
     reset(); seed(seed_value)
-    pri = set(tiers.priority()); n = 0
+    pri = set(tiers.priority()); n = 0; bases = {}
     for cc, cname in COUNTRIES:
         if cc in EXCLUDE: SKIPPED.append((cc, cname, EXCLUDE[cc])); continue
         cur = currency(cc)
@@ -41,6 +41,7 @@ def build(seed_value):
         if wallet_cases(cc, cname): base["wallet"] = (RECORDS[start], None)
         else: SKIPPED.append((cc, cname, "wallet rail only: no mobile numbering data"))
         alias_cases(cc, cname)
+        bases[cc] = (cname, dict(base))
         # Rail parity: name, address and currency cases run on the wire rail everywhere, on every rail for
         # priority destinations, and on one further rail (rotating) elsewhere, so each scenario meets each rail.
         extra = ("bank_account", "card", "wallet")
@@ -56,8 +57,15 @@ def build(seed_value):
         name_match_cases(cc, cname, ind["beneficiary"], co["beneficiary"], ind["confidence"])
     for r in RECORDS:
         r.setdefault("archetype", archetype(r["destination_country"], r["rail"]))
-    policy.apply(RECORDS)
-    tiers.assign(RECORDS)
+    payments.build(bases, lambda cc, rail: archetype(cc, rail), tiers.priority())
+    policy.apply(RECORDS); policy.apply(PAYMENTS)
+    tiers.assign(RECORDS); tiers.assign(PAYMENTS)
+    plead = ["test_id", "tier", "corridor", "origin_country", "source_currency", "destination_country", "country_name", "target_currency", "rail",
+             "archetype", "axis", "sender_type", "beneficiary_type", "amount_tier", "scenario", "expected_result", "expected_reason_code",
+             "expected_reason_name", "rejection_stage", "failure_reason", "failed_field", "rule_basis"]
+    ptail = ["payment", "beneficiary"]
+    for i, r in enumerate(PAYMENTS):
+        PAYMENTS[i] = {**{k: r[k] for k in plead}, **{k: v for k, v in r.items() if k not in plead + ptail}, **{k: r[k] for k in ptail}}
     # stable, readable key order
     lead = ["test_id", "tier", "destination_country", "country_name", "currency", "rail", "archetype", "axis", "beneficiary_type", "scenario",
             "expected_result", "expected_reason_code", "expected_reason_name", "rejection_stage", "failure_reason", "failed_field", "rule_basis"]

@@ -8,18 +8,26 @@ def main(argv=None):
     ap.add_argument("--tier", choices=["smoke", "standard", "full"], default="full", help="how much to write (default: full)")
     ap.add_argument("--rail", action="append", choices=["wire", "bank_account", "card", "wallet"], help="limit to a rail (repeatable)")
     ap.add_argument("--country", action="append", help="limit to a destination country code (repeatable)")
+    ap.add_argument("--xml", action="append", choices=["pain.001", "pacs.008"], help="also write payment cases as XML messages (repeatable)")
     args = ap.parse_args(argv)
     from . import build, tiers, writers
-    records = tiers.select(build.build(args.seed), args.tier)
-    if args.rail: records = [r for r in records if r["rail"] in args.rail]
-    if args.country:
-        want = {c.upper() for c in args.country}
-        records = [r for r in records if r["destination_country"] in want]
-    writers.write(args.out, records)
+    from .core import PAYMENTS
+    def pick(rs):
+        rs = tiers.select(rs, args.tier)
+        if args.rail: rs = [r for r in rs if r["rail"] in args.rail]
+        if args.country:
+            want = {c.upper() for c in args.country}
+            rs = [r for r in rs if r["destination_country"] in want]
+        return rs
+    records = pick(build.build(args.seed)); payments = pick(PAYMENTS)
+    writers.write(args.out, records); writers.write_payments(args.out, payments)
+    if args.xml: print(f"{writers.write_xml(args.out, payments, args.xml)} XML messages written to {args.out}/xml")
     by = collections.Counter((r["rail"], r["expected_result"]) for r in records)
-    print(f"{len(records)} records, {len({r['destination_country'] for r in records})} countries, tier {args.tier}, seed {args.seed}")
+    print(f"{len(records)} beneficiary cases and {len(payments)} payment cases, {len({r['destination_country'] for r in records})} countries, tier {args.tier}, seed {args.seed}")
     for rail in ("wire", "bank_account", "card", "wallet"):
         if by[(rail, 'PASS')] or by[(rail, 'FAIL')]:
             print(f"  {rail:13} {by[(rail, 'PASS')]:6} positive {by[(rail, 'FAIL')]:6} negative {by[(rail, 'WARN')]:5} warning")
-    print("  tiers:", dict(collections.Counter(r["tier"] for r in records)))
+    pb = collections.Counter(r["expected_result"] for r in payments)
+    print(f"  payments      {pb['PASS']:6} positive {pb['FAIL']:6} negative")
+    print("  tiers:", dict(collections.Counter(r["tier"] for r in records + payments)))
     return 0

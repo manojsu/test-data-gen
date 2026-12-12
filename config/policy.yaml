@@ -49,12 +49,27 @@ rules:
   "*_PERSONAL_KEY_ON_BUSINESS":      {decision: reject, reason_code: BE23}
   UPI_VPA_UNKNOWN_HANDLE:            {decision: reject, reason_code: BE23}
 
+  # payments
+  AMOUNT_ABOVE_PLATFORM_LIMIT:       {decision: reject, reason_code: AM02}
+  TARGET_CURRENCY_NOT_DELIVERABLE:   {decision: reject, reason_code: AM03}
+  SOURCE_CURRENCY_NOT_SUPPORTED:     {decision: reject, reason_code: AM03}
+  CHARGE_BEARER_MISSING:             {decision: accept}          # assumed to default to SHAR
+  EXECUTION_DATE_TOO_FAR_AHEAD:      {decision: reject, reason_code: DT01}
+  PURPOSE_MISSING:                   {decision: accept}          # see the override for destinations that require it
+  DEBTOR_ADDRESS_MISSING:            {decision: reject, reason_code: BE07}
+  INTERMEDIARY_SAME_AS_CREDITOR_AGENT:      {decision: reject, reason_code: RC11}
+  INTERMEDIARY_MISSING_FOR_THIRD_CURRENCY:  {decision: accept}   # assumed that the platform chooses the route
+
 # Exceptions, applied in order after the rule above. "when" matches record fields
 # (rail, archetype, destination_country, beneficiary_type, axis); a list means any of.
 overrides:
   - when: {archetype: IBAN_SEPA}
     rules:
       AGENT_MISSING: {decision: accept}                          # the BIC can be derived from a SEPA IBAN
+
+  - when: {destination_country: [AE, BH, CN, IN, JO, MY, PH]}      # destinations that commonly require a purpose of payment
+    rules:
+      PURPOSE_MISSING: {decision: reject, reason_code: FF07}
 
 # Optional: replace the generator's default reason code for any scenario, e.g.  NAME_MISSING: RR03
 reason_codes: {}

@@ -5,7 +5,8 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import build, policy, reasons, tiers
+from testdatagen import build, instruction, payments as paymod, policy, reasons, tiers, xmlout
+from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIC = re.compile(r"^[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$")
@@ -19,8 +20,17 @@ def g(d, *path):
     return d
 
 @pytest.fixture(scope="session")
-def records():
-    return [dict(r) for r in build.build(20261211)]
+def dataset():
+    recs = [dict(r) for r in build.build(20261211)]
+    return recs, [dict(r) for r in PAYMENTS]
+
+@pytest.fixture(scope="session")
+def records(dataset):
+    return dataset[0]
+
+@pytest.fixture(scope="session")
+def payments(dataset):
+    return dataset[1]
 
 @pytest.fixture(scope="session")
 def positives(records):
@@ -108,7 +118,7 @@ def test_same_seed_same_output_across_processes(tmp_path):
         out = tmp_path / str(i)
         subprocess.run([sys.executable, "-m", "testdatagen", "--tier", "standard", "--out", str(out)], cwd=ROOT,
                        check=True, capture_output=True, env={**os.environ, "PYTHONHASHSEED": hashseed})
-        digests.append(hashlib.sha256((out / "beneficiaries.json").read_bytes()).hexdigest())
+        digests.append(hashlib.sha256((out / "beneficiaries.json").read_bytes() + (out / "payments.json").read_bytes()).hexdigest())
     assert digests[0] == digests[1]
 
 def test_party_scenarios_run_on_every_rail(records):
@@ -167,3 +177,42 @@ def test_policy_file_drives_the_outcome():
     assert accept["expected_result"] == "PASS" and accept["expected_reason_code"] == "" and accept["failure_reason"] == ""
     with pytest.raises(KeyError):
         policy.apply([dict(base)], {"rules": {}})
+
+SCHEMA = "ISO 20022 schema"
+def _pain001_valid(r):
+    return xmlout.is_valid("pain.001", xmlout.to_xml("pain.001", instruction.pain001(r)))
+
+def test_beneficiary_schema_tags_agree_with_the_official_xsd(records):
+    """A case is tagged as a schema failure if, and only if, the pain.001 built from it fails XSD validation."""
+    for r in tiers.select(records, "standard"):
+        assert _pain001_valid(r) == (r["rule_basis"] != SCHEMA), (r["test_id"], r["scenario"])
+
+def test_payment_schema_tags_agree_with_the_official_xsd(payments):
+    assert len(payments) > 2000
+    for r in payments:
+        assert _pain001_valid(r) == (r["rule_basis"] != SCHEMA), (r["test_id"], r["scenario"])
+
+def test_valid_wire_payments_also_form_a_valid_pacs008(payments):
+    wires = [r for r in payments if r["rail"] == "wire" and r["scenario"].startswith("VALID_")]
+    assert wires
+    for r in wires:
+        assert xmlout.errors("pacs.008", xmlout.to_xml("pacs.008", instruction.pacs008(r))) == [], r["test_id"]
+
+def test_payment_amounts_use_the_currency_precision(payments):
+    seen = set()
+    for r in payments:
+        if r["scenario"].startswith("VALID_"):
+            amt = r["payment"]["InstdAmt"]; d = paymod.decimals(amt["Ccy"]); seen.add(d)
+            assert len(amt["value"].partition(".")[2]) == d, r["test_id"]
+            assert amt["Ccy"] == r["target_currency"]
+    assert seen == {0, 2, 3}
+
+def test_payments_originate_from_enabled_origins_only(payments):
+    cfg = paymod.config()["origins"]
+    enabled = {k for k, v in cfg.items() if v.get("enabled")}
+    assert {r["origin_country"] for r in payments} == enabled == {"CA"}
+    assert {r["source_currency"] for r in payments if r["scenario"].startswith("VALID_")} == {"CAD", "USD"}
+
+def test_purpose_of_payment_follows_policy(payments):
+    by = {r["destination_country"]: r["expected_result"] for r in payments if r["scenario"] == "PURPOSE_MISSING"}
+    assert by["IN"] == "FAIL" and by["AE"] == "FAIL" and by["US"] == "PASS"

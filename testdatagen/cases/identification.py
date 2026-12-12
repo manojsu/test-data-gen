@@ -28,7 +28,7 @@ def type_cases(cc, cname, ind, co, conf, rail="wire"):
     NI("BIRTH_DATE_NOT_ISO_FORMAT", PB + ("BirthDt",), "31/12/1985", "Birth date must be an ISO date (YYYY-MM-DD)", B_SCHEMA)
     NI("BIRTH_DATE_IN_FUTURE", PB + ("BirthDt",), "2031-01-01", "Birth date is in the future", B_PLAT)
     NI("BIRTH_CITY_MISSING", PB + ("CityOfBirth",), DEL, "City of birth is mandatory when birth details are supplied", B_SCHEMA)
-    NI("BIRTH_COUNTRY_INVALID", PB + ("CtryOfBirth",), "ZZ", "Country of birth is not an ISO 3166-1 alpha-2 code", B_SCHEMA)
+    NI("BIRTH_COUNTRY_INVALID", PB + ("CtryOfBirth",), "ZZ", "Country of birth is not an ISO 3166-1 alpha-2 code; two capital letters pass the schema pattern", B_CODES)
     NI("PERSON_ID_SCHEME_CODE_INVALID", P_ID + ("PrvtId", "Othr"), {"Id": letters(2) + digits(7), "SchmeNm": {"Cd": "ABCD"}},
        "Identification scheme code ABCD is not in the ISO external person identification code list", B_EXT)
     NI("BOTH_ORG_AND_PRIVATE_ID", P_ID + ("OrgId",), {"LEI": lei}, "Party identification is a choice: organisation or private, not both", B_SCHEMA)

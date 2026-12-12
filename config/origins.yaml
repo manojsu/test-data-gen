@@ -1,0 +1,40 @@
+# Where payments originate. Each enabled origin produces payment cases in each of its currencies.
+# To add the United States as an origin, set "enabled: true" under US.
+origins:
+  CA:
+    enabled: true
+    currencies: [CAD, USD]
+    postcode: "L#L #L#"
+    towns: [[Toronto, "ON"], [Montreal, QC], [Vancouver, BC], [Calgary, AB], [Ottawa, "ON"]]
+    debtor_agents:
+      - {bic: ROYCCAT2, name: Royal Bank of Canada, clearing_system: CACPA, member_prefix: "0003", member_random_digits: 5}
+      - {bic: TDOMCATT, name: Toronto-Dominion Bank, clearing_system: CACPA, member_prefix: "0004", member_random_digits: 5}
+      - {bic: BOFMCAM2, name: Bank of Montreal, clearing_system: CACPA, member_prefix: "0001", member_random_digits: 5}
+      - {bic: NOSCCATT, name: Bank of Nova Scotia, clearing_system: CACPA, member_prefix: "0002", member_random_digits: 5}
+      - {bic: CIBCCATT, name: Canadian Imperial Bank of Commerce, clearing_system: CACPA, member_prefix: "0010", member_random_digits: 5}
+    account_digits: [7, 12]
+  US:
+    enabled: false
+    currencies: [USD]
+    postcode: "#####"
+    towns: [[New York, NY], [Chicago, IL], [Houston, TX], [San Francisco, CA], [Miami, FL]]
+    debtor_agents:
+      - {bic: CHASUS33, name: JPMorgan Chase Bank, clearing_system: USABA, member_prefix: "021000021", member_random_digits: 0}
+      - {bic: BOFAUS3N, name: Bank of America, clearing_system: USABA, member_prefix: "026009593", member_random_digits: 0}
+      - {bic: WFBIUS6S, name: Wells Fargo Bank, clearing_system: USABA, member_prefix: "121000248", member_random_digits: 0}
+      - {bic: CITIUS33, name: Citibank, clearing_system: USABA, member_prefix: "021000089", member_random_digits: 0}
+    account_digits: [8, 12]
+
+# Correspondent (intermediary) banks, used when the payment currency is not the destination's own currency.
+correspondents:
+  USD:
+    - {bic: CHASUS33, name: JPMorgan Chase Bank, country: US}
+    - {bic: CITIUS33, name: Citibank, country: US}
+    - {bic: BOFAUS3N, name: Bank of America, country: US}
+    - {bic: WFBIUS6S, name: Wells Fargo Bank, country: US}
+  CAD:
+    - {bic: ROYCCAT2, name: Royal Bank of Canada, country: CA}
+    - {bic: TDOMCATT, name: Toronto-Dominion Bank, country: CA}
+
+# The date the generator treats as "today" when it builds execution dates.
+as_of: "2027-01-04"

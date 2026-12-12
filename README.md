@@ -1,8 +1,13 @@
 # Payments test data generator (ISO 20022 shaped)
 
-Synthetic test data for payments testing, with positive and negative cases and a stated reason for every
-expected failure. Today it covers the beneficiary side of a payment for 242 destinations across four rails;
-the full payment instruction is next (see [ROADMAP.md](ROADMAP.md)). Every value is synthetic.
+Synthetic test data for payments testing, with positive and negative cases, a stated reason and an expected ISO
+reason code for every failure. It produces two data sets:
+
+- **Beneficiary cases** for 242 destinations across four rails (wire, bank account, card, wallet).
+- **Payment cases**: full payment instructions from Canada (CAD and USD) to every destination, which can be
+  written as pain.001 and pacs.008 XML and are validated against the official ISO 20022 schemas.
+
+Every value is synthetic. See [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Quick start
 
@@ -10,6 +15,7 @@ the full payment instruction is next (see [ROADMAP.md](ROADMAP.md)). Every value
     python3 -m testdatagen                    # full set, written to output/
     python3 -m testdatagen --tier smoke       # a few hundred cases for every pull request
     python3 -m testdatagen --tier standard --rail wire --country IN --country PH
+    python3 -m testdatagen --tier smoke --xml pain.001 --xml pacs.008     # also write XML messages
     pytest -q                                 # self-checks on the generated data
 
 The same `--seed` reproduces the same data on the same Python version with the pinned libraries. Output
@@ -18,11 +24,11 @@ too if you compare data sets across machines.
 
 ## Tiers
 
-| Tier | Records | What it holds | When to run |
-|---|---|---|---|
-| `smoke` | 669 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
-| `standard` | 4,224 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
-| `full` | 34,239 | All countries, all rails | Nightly, or when reference data changes |
+| Tier | Beneficiary cases | Payment cases | What it holds | When to run |
+|---|---|---|---|---|
+| `smoke` | 669 | 492 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
+| `standard` | 4,224 | 1,445 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
+| `full` | 34,239 | 3,213 | All countries, all rails | Nightly, or when reference data changes |
 
 Each record carries the lowest tier it belongs to. The priority list is a starting point for a Canadian sender;
 replace it with your own top corridors.
@@ -34,12 +40,14 @@ replace it with your own top corridors.
 | `testdatagen/` | The generator package: `refdata`, `identifiers`, `schemes`, `cases/` (one module per validation axis), `tiers`, `writers`, `cli` |
 | `config/tiers.json` | Priority destinations for the standard tier |
 | `config/policy.yaml` | Platform policy: decisions and reason codes for everything standards do not decide |
+| `config/origins.yaml` | Origin countries, their funding currencies and banks, correspondent banks, and the generator's "today" |
+| `schemas/` | Official ISO 20022 XSDs for pain.001.001.09 and pacs.008.001.08 |
 | `reference/banks.json` | Real banks (name and BIC) used in positive cases, up to 6 per country |
 | `build_reference.py` | Rebuilds `reference/banks.json` from the source snapshot |
 | `tests/` | Self-checks, run in CI on every push |
-| `output/` | Generated files (not committed): `beneficiaries.json`, `beneficiaries.csv`, `coverage.csv`, `skipped.csv` |
+| `output/` | Generated files (not committed): `beneficiaries.json/.csv`, `payments.json/.csv`, `coverage.csv`, `skipped.csv`, and `xml/` when requested |
 
-## Coverage
+## Beneficiary cases
 
 242 countries and territories x 4 rails (wire, bank_account, card, wallet).
 
@@ -106,12 +114,55 @@ exercised on every rail. Identification cases run on wire everywhere and on bank
 | ISO 17442 (LEI) | LEI check digits |
 | Alias scheme rule | Key format of an alias scheme (Pix, UPI ...) |
 | Name-matching scheme (CoP/VoP) | Outcome a payee-verification service would typically return |
+| ISO code list (3166 country / 4217 currency) | Well-formed code that is not in the code list (passes the schema pattern) |
+| Payment business rule | Amount, date or precision rule that the schema cannot express |
 | Platform policy - verify | Decided by `config/policy.yaml`, using a default you have not yet confirmed |
 | Platform policy | Decided by `config/policy.yaml`, using a rule you marked `confirmed: true` |
 
+## Payment cases
+
+A payment case is a beneficiary plus everything else in the instruction. `payments.json` records carry:
+
+- `corridor`, e.g. `CA-USD>IN-USD:wire`, with `origin_country`, `source_currency`, `destination_country`,
+  `target_currency`, `rail`, `sender_type`, `beneficiary_type` and `amount_tier`
+- `payment`: identifiers (`PmtId` with a version 4 `UETR`), `ReqdExctnDt`, `InstdAmt` as
+  `{"Ccy": "USD", "value": "100.00"}`, `ChrgBr`, `Dbtr`, `DbtrAcct`, `DbtrAgt`, `IntrmyAgt1` where a correspondent
+  is needed, `Purp` and `RmtInf`
+- `beneficiary`: the creditor side, taken from a valid beneficiary case for that destination and rail
+- the same outcome fields as beneficiary cases (`expected_result`, `expected_reason_code`, `rejection_stage` ...)
+
+What is covered:
+
+| Area | Positive | Negative |
+|---|---|---|
+| Amount | Currency precision per ISO 4217: 0 decimals (JPY, KRW ...), 2, and 3 (KWD, BHD, OMR ...) | Zero, negative, too many decimals for the currency, more than 5 decimals, more than 18 digits, separators, not numeric, missing, missing or unknown currency, above platform limit, currency not deliverable to the destination |
+| Charges | DEBT, SHAR | MT-style code `OUR`, lower case, SLEV on a cross-border payment, missing |
+| Dates | Next business day after `as_of` | Past, not ISO format, impossible date, missing, too far ahead |
+| Identifiers | Instruction ID, end-to-end ID, UETR | End-to-end ID missing or too long; UETR missing, not version 4, upper case |
+| Purpose and remittance | ISO purpose code by sender and beneficiary type | Purpose missing (rejected where policy says it is required), unknown, too long; remittance line too long |
+| Payer | Canadian individual or business, real Canadian bank with matching clearing number | Name, address, account or bank missing; invalid bank BIC; unsupported funding currency |
+| Routing | USD payments outside the US name a US correspondent in `IntrmyAgt1` | Invalid correspondent BIC, correspondent same as beneficiary bank, correspondent missing |
+
+Destination-specific negatives (precision, purpose, deliverable currency) are generated for every destination on
+the wire rail; the full list runs for the priority destinations.
+
+Origins are configured in `config/origins.yaml`. Canada is enabled with CAD and USD; the United States is
+defined and switched off, so enabling it is a one-line change.
+
+## XML and schema validation
+
+`--xml pain.001` and `--xml pacs.008` write one message per payment case to `output/xml/`. Negative cases are
+written as they are, so an invalid case gives an invalid message. pacs.008 is written for the wire rail only.
+
+The test suite validates against the official XSDs in `schemas/`:
+
+- every valid payment forms a schema-valid pain.001, and every valid wire payment a schema-valid pacs.008;
+- a case is tagged `ISO 20022 schema` if, and only if, its pain.001 fails schema validation. This holds for every
+  payment case and for the beneficiary cases in the standard tier (each wrapped in a fixed valid payment).
+
 ## Policy and reason codes
 
-Standards do not decide everything. About 5,700 cases depend on how your platform behaves: whether a business
+Standards do not decide everything. About 6,400 cases depend on how your platform behaves: whether a business
 may be paid to a card, whether a beneficiary may live outside the destination country, which destinations are
 served. `config/policy.yaml` resolves each of them to reject, accept or warn:
 
@@ -207,8 +258,9 @@ those expectations are typical, not guaranteed. UK cases carry the CoP response 
 4. **Restricted destinations** come from `restricted_destinations` in `config/policy.yaml` (default KP, IR, CU, SY).
    Every case for them expects rejection. Keep the list in step with your compliance rules; regional and
    sectoral sanctions are not modelled.
-5. **Not covered:** sanctions name screening, duplicate-beneficiary checks, source-country rules, per-partner
-   mandatory fields (purpose codes, relationship to sender).
+5. **Not covered yet:** sanctions name screening, duplicate checks, payment status and return flows, and
+   per-partner mandatory fields beyond purpose of payment. Purpose codes use the ISO list; local lists (UAE,
+   India ...) are not modelled.
 
 ## Rebuild the bank reference
 
@@ -219,4 +271,5 @@ those expectations are typical, not guaranteed. UK cases carry the CoP response 
 
 `reference/banks.json` is derived from [PeterNotenboom/SwiftCodes](https://github.com/PeterNotenboom/SwiftCodes)
 (MIT licence, copy in `reference/LICENSE-SwiftCodes.txt`). IBAN and bank registry data comes from the
-`schwifty` package; phone numbering data from `phonenumbers`.
+`schwifty` package; phone numbering data from `phonenumbers`. The schemas in `schemas/` are published by the
+ISO 20022 Registration Authority.

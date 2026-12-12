@@ -28,11 +28,11 @@ def seed(n):
     R.seed(n); random.seed(n)
 
 # Run state, filled by the case builders.
-RECORDS = []; SEQ = collections.Counter(); COVER = {}
+RECORDS = []; PAYMENTS = []; SEQ = collections.Counter(); COVER = {}
 CCY = {}; COVER_SCHEME = {}; SKIPPED = []; ARCH = {}
 CTX = {"axis": ""}
 def reset():
-    for x in (RECORDS, SKIPPED): del x[:]
+    for x in (RECORDS, PAYMENTS, SKIPPED): del x[:]
     for x in (SEQ, COVER, CCY, COVER_SCHEME, ARCH): x.clear()
     CTX["axis"] = ""
 DEL = object()
@@ -62,6 +62,8 @@ B_PLAT = "Platform policy - verify"
 B_EXT = "ISO 20022 external code list"
 B_LEI = "ISO 17442 (LEI)"
 B_ALIAS = "Alias scheme rule"
+B_CODES = "ISO code list (3166 country / 4217 currency)"
+B_PAY = "Payment business rule"
 B_NAME = "Name-matching scheme (CoP/VoP)"
 P_ID = ("Cdtr", "Id")
 
