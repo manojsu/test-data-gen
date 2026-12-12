@@ -4,10 +4,10 @@ from ..refdata import *
 from ..identifiers import *
 from ..schemes import *
 from ..records import *
-def type_cases(cc, cname, ind, co, conf):
+def type_cases(cc, cname, ind, co, conf, rail="wire"):
+    """Individual vs business identification cases."""
     CTX["axis"] = "identification"
-    """Individual vs business identification cases, on the wire rail."""
-    rail = "wire"; town = cinfo(cc, cname)[0]
+    town = cinfo(cc, cname)[0]
     birth = {"BirthDt": f"{R.randint(1950, 2004)}-{R.randint(1, 12):02d}-{R.randint(1, 28):02d}", "CityOfBirth": town, "CtryOfBirth": cc}
     def with_block(base, block, first):
         b = copy.deepcopy(base); cur = b["Cdtr"].get("Id", {}).get(block, {})

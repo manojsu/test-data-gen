@@ -20,6 +20,6 @@ def main(argv=None):
     print(f"{len(records)} records, {len({r['destination_country'] for r in records})} countries, tier {args.tier}, seed {args.seed}")
     for rail in ("wire", "bank_account", "card", "wallet"):
         if by[(rail, 'PASS')] or by[(rail, 'FAIL')]:
-            print(f"  {rail:13} {by[(rail, 'PASS')]:6} positive {by[(rail, 'FAIL')]:6} negative")
+            print(f"  {rail:13} {by[(rail, 'PASS')]:6} positive {by[(rail, 'FAIL')]:6} negative {by[(rail, 'WARN')]:5} warning")
     print("  tiers:", dict(collections.Counter(r["tier"] for r in records)))
     return 0

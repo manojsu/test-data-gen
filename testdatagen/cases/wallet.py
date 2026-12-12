@@ -35,31 +35,32 @@ def wallet_cases(cc, cname):
         code, nat = mobile(cc)
         return ({"Cdtr": party(cc, cname, kind),
                  "CdtrAcct": {"Id": {"Othr": {"Id": code + nat, "SchmeNm": {"Prtry": "WALLET"}}}, "Ccy": CCY[cc],
-                              "Prxy": {"Tp": {"Cd": "MBNO"}, "Id": f"+{code}-{nat}"}}},
+                              "Prxy": {"Tp": {"Cd": "MBNO"}, "Id": f"+{code}{nat}"}}},
                 {"wallet_provider": prov or "GENERIC_MOBILE_WALLET"})
     base, ex = build(); rec(cc, cname, rail, "VALID_MOBILE_WALLET", base, conf, notes=note, extra=ex)
     b2, ex2 = build(); rec(cc, cname, rail, "VALID_MOBILE_WALLET_2", b2, conf, notes=note, extra=ex2)
-    code, nat = getp(base, P_PRXID)[1:].split("-")
+    code = m[0]; nat = getp(base, P_PRXID)[1 + len(code):]
     oc, on = ("44", "7400123456") if code != "44" else ("91", "9876543210")
     tests = [
-        ("MSISDN_MISSING_PLUS", f"{code}-{nat}", "Phone number must start with + and country code", B_SCHEMA),
-        ("MSISDN_MISSING_HYPHEN", f"+{code}{nat}", "ISO 20022 PhoneNumber format requires a hyphen after the country code (+CC-NNN)", B_SCHEMA),
-        ("MSISDN_TOO_SHORT", f"+{code}-{nat[:-3]}", f"Mobile number too short for the {cc} numbering plan", B_PHONE),
-        ("MSISDN_TOO_LONG", f"+{code}-{nat}{digits(4)}", f"Mobile number too long for the {cc} numbering plan", B_PHONE),
-        ("MSISDN_NON_NUMERIC", f"+{code}-{nat[:-3]}ABC", "Mobile number contains letters", B_SCHEMA),
-        ("MSISDN_COUNTRY_MISMATCH", f"+{oc}-{on}", f"Mobile number country code +{oc} does not match wallet country {cc}", B_PLAT)]
+        ("MSISDN_MISSING_PLUS", f"{code}{nat}", "Mobile number must be in E.164 format, starting with + and the country code", B_PHONE),
+        ("MSISDN_NATIONAL_FORMAT", f"0{nat}", "Mobile number supplied in national format, without the country code", B_PHONE),
+        ("MSISDN_FORMATTED_WITH_SEPARATORS", f"+{code} {nat[:3]}-{nat[3:]}", "Mobile number contains spaces or dashes; E.164 digits only expected", B_PLAT),
+        ("MSISDN_TOO_SHORT", f"+{code}{nat[:-3]}", f"Mobile number too short for the {cc} numbering plan", B_PHONE),
+        ("MSISDN_TOO_LONG", f"+{code}{nat}{digits(4)}", f"Mobile number too long for the {cc} numbering plan", B_PHONE),
+        ("MSISDN_NON_NUMERIC", f"+{code}{nat[:-3]}ABC", "Mobile number contains letters", B_PHONE),
+        ("MSISDN_COUNTRY_MISMATCH", f"+{oc}{on}", f"Mobile number country code +{oc} does not match wallet country {cc}", B_PLAT)]
     for sc, v, why, basis in tests:
-        try:
-            bad = pn.parse(v.replace("-", "") if v.startswith("+") else "+" + v.replace("-", ""))
-            if sc in ("MSISDN_TOO_SHORT", "MSISDN_TOO_LONG") and pn.is_valid_number_for_region(bad, cc): continue
-        except Exception: pass
+        if sc in ("MSISDN_TOO_SHORT", "MSISDN_TOO_LONG"):
+            try:
+                if pn.is_valid_number_for_region(pn.parse(v), cc): continue
+            except Exception: pass
         neg(cc, cname, rail, base, conf, sc, P_PRXID, v, why, basis, extra=ex)
     fx = pn.example_number_for_type(cc, pn.PhoneNumberType.FIXED_LINE)
     if fx and pn.number_type(fx) == pn.PhoneNumberType.FIXED_LINE:
-        neg(cc, cname, rail, base, conf, "MSISDN_IS_LANDLINE", P_PRXID, f"+{fx.country_code}-{fx.national_number}", "Number is a fixed line, not a mobile number; cannot hold a mobile wallet", B_PHONE, extra=ex)
-    neg(cc, cname, rail, base, conf, "PROXY_TYPE_MISSING", P_PRXY + ("Tp",), DEL, "Proxy type is mandatory when a proxy is supplied", B_SCHEMA, extra=ex)
+        neg(cc, cname, rail, base, conf, "MSISDN_IS_LANDLINE", P_PRXID, f"+{fx.country_code}{fx.national_number}", "Number is a fixed line, not a mobile number; cannot hold a mobile wallet", B_PHONE, extra=ex)
+    neg(cc, cname, rail, base, conf, "PROXY_TYPE_MISSING", P_PRXY + ("Tp",), DEL, "Proxy type is needed to route a wallet payment (it is optional in the ISO schema)", B_PLAT, extra=ex)
     neg(cc, cname, rail, base, conf, "PROXY_TYPE_MISMATCH", P_PRXY + ("Tp",), {"Cd": "EMAL"}, "Proxy type EMAL (email) does not match a phone-number proxy value", B_PLAT, extra=ex)
-    neg(cc, cname, rail, base, conf, "WALLET_ID_MISSING", ("CdtrAcct",), DEL, "Wallet identifier is missing", B_SCHEMA, extra=ex)
+    neg(cc, cname, rail, base, conf, "WALLET_ID_MISSING", ("CdtrAcct",), DEL, "Wallet identifier is missing (the account block is optional in the ISO schema, required for a wallet payout)", B_PLAT, extra=ex)
     neg(cc, cname, rail, base, conf, "BUSINESS_BENEFICIARY_ON_WALLET", ("Cdtr",), party(cc, cname, "company"),
         "Mobile wallets are normally personal accounts; beneficiary is a business", B_PLAT,
         "Merchant wallets exist in some markets; expected result depends on the wallet partner.", ex, "beneficiary_type", "business")

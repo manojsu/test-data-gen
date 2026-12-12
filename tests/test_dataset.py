@@ -36,11 +36,12 @@ def test_shape(records):
     assert len(ids) == len(set(ids))
     for r in records:
         assert all(k in r for k in REQUIRED), r["test_id"]
-        assert r["expected_result"] in ("PASS", "FAIL")
+        assert r["expected_result"] in ("PASS", "FAIL", "WARN")
         assert r["beneficiary_type"] in ("individual", "business")
 
-def test_every_negative_explains_itself(negatives):
-    for r in negatives:
+def test_every_negative_explains_itself(records):
+    for r in records:
+        if r["expected_result"] == "PASS": continue
         assert r["failure_reason"] and r["failed_field"] and r["rule_basis"], r["test_id"]
 
 def test_positive_ibans_pass_mod97(positives):
@@ -61,10 +62,10 @@ def test_positive_cards_pass_luhn(positives):
         assert luhn.is_valid(g(r["beneficiary"], "CdtrAcct", "Id", "Othr", "Id")), r["test_id"]
 
 def test_positive_wallet_numbers_are_valid_mobiles(positives):
-    wallets = [r for r in positives if r["rail"] == "wallet"]
+    wallets = [r for r in positives if r["rail"] == "wallet" and g(r["beneficiary"], "CdtrAcct", "Prxy", "Tp", "Cd") == "MBNO"]
     assert wallets
     for r in wallets:
-        n = pn.parse(g(r["beneficiary"], "CdtrAcct", "Prxy", "Id").replace("-", ""))
+        n = pn.parse(g(r["beneficiary"], "CdtrAcct", "Prxy", "Id"))
         assert pn.is_valid_number_for_region(n, r["destination_country"]), r["test_id"]
 
 def test_positive_parties_meet_cbpr_minimum(positives):
@@ -109,3 +110,29 @@ def test_same_seed_same_output_across_processes(tmp_path):
                        check=True, capture_output=True, env={**os.environ, "PYTHONHASHSEED": hashseed})
         digests.append(hashlib.sha256((out / "beneficiaries.json").read_bytes()).hexdigest())
     assert digests[0] == digests[1]
+
+def test_party_scenarios_run_on_every_rail(records):
+    rails = {}
+    for r in records:
+        if r["axis"] == "party": rails.setdefault(r["scenario"], set()).add(r["rail"])
+    for sc in ("NAME_MISSING", "TOWN_MISSING", "ADDRESS_UNSTRUCTURED_ONLY", "CURRENCY_CODE_INVALID", "VALID_HYBRID_ADDRESS"):
+        assert rails[sc] == {"wire", "bank_account", "card", "wallet"}, sc
+
+def test_alias_schemes_present_with_valid_keys(positives):
+    from stdnum.br import cpf, cnpj
+    alias = [r for r in positives if r["axis"] == "alias"]
+    assert {r["wallet_provider"] for r in alias} == {"Pix", "UPI", "PayNow", "PromptPay", "DuitNow", "PayID"}
+    for r in alias:
+        v = g(r["beneficiary"], "CdtrAcct", "Prxy", "Id")
+        if r["scenario"] == "VALID_PIX_CPF_KEY": assert cpf.is_valid(v)
+        if r["scenario"] == "VALID_PIX_CNPJ_KEY": assert cnpj.is_valid(v)
+        if r["scenario"] == "VALID_UPI_VPA": assert re.fullmatch(r"[a-z0-9.\-_]{2,256}@[a-z]{2,64}", v)
+
+def test_name_match_vectors(records):
+    nm = [r for r in records if r["axis"] == "name_match"]
+    assert {r["name_match"]["expected_outcome"] for r in nm} == {"MATCH", "CLOSE_MATCH", "NO_MATCH", "MATCH_ACCOUNT_TYPE_DIFFERS"}
+    assert "GB" in {r["destination_country"] for r in nm}
+    want = {"MATCH": "PASS", "NO_MATCH": "FAIL", "CLOSE_MATCH": "WARN", "MATCH_ACCOUNT_TYPE_DIFFERS": "WARN"}
+    for r in nm:
+        assert r["expected_result"] == want[r["name_match"]["expected_outcome"]]
+        assert r["beneficiary"]["Cdtr"]["Nm"] == r["name_match"]["supplied_name"]

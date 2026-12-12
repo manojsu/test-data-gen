@@ -12,7 +12,7 @@ def rec(cc, cname, rail, scenario, benef, conf, expected="PASS", reason="", fiel
     if extra: r.update(extra)
     r["beneficiary"] = benef
     RECORDS.append(r)
-    c = COVER.setdefault((cc, cname, rail), {"confidence": conf, "PASS": 0, "FAIL": 0, "scheme": ""})
+    c = COVER.setdefault((cc, cname, rail), {"confidence": conf, "PASS": 0, "FAIL": 0, "WARN": 0, "scheme": ""})
     c[expected] += 1
     return r
 def neg(cc, cname, rail, base, conf, scenario, path, val, reason, basis, notes="", extra=None, field=None, btype=None):

@@ -20,9 +20,9 @@ too if you compare data sets across machines.
 
 | Tier | Records | What it holds | When to run |
 |---|---|---|---|
-| `smoke` | 428 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
-| `standard` | 2,112 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
-| `full` | 23,546 | All countries, all rails | Nightly, or when reference data changes |
+| `smoke` | 669 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
+| `standard` | 4,224 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
+| `full` | 34,239 | All countries, all rails | Nightly, or when reference data changes |
 
 Each record carries the lowest tier it belongs to. The priority list is a starting point for a Canadian sender;
 replace it with your own top corridors.
@@ -42,15 +42,17 @@ replace it with your own top corridors.
 
 242 countries and territories x 4 rails (wire, bank_account, card, wallet).
 
-| Rail | Positive | Negative |
-|---|---|---|
-| wire | 2,894 | 11,389 |
-| bank_account | 484 | 2,503 |
-| card | 729 | 2,420 |
-| wallet | 484 | 2,643 |
+| Rail | Positive | Negative | Warning |
+|---|---|---|---|
+| wire | 2,894 | 11,389 | 0 |
+| bank_account | 2,067 | 6,335 | 218 |
+| card | 1,209 | 4,354 | 0 |
+| wallet | 964 | 4,809 | 0 |
 
-Name, address and currency cases (5 positive, about 20 negative per country) sit on the wire rail, as do the
-individual-versus-business identification cases (2 to 4 positive, 13 or more negative per country).
+Validation axes: account and beneficiary bank, party (name, address, currency), identification (individual
+versus business), card, wallet, alias and name match. Party cases run on the wire rail for every country, on all
+four rails for priority destinations, and on one further rail (rotating) elsewhere, so every party scenario is
+exercised on every rail. Identification cases run on wire everywhere and on bank_account for about half.
 
 ## Record layout
 
@@ -58,15 +60,15 @@ individual-versus-business identification cases (2 to 4 positive, 13 or more neg
 - `tier`: `smoke`, `standard` or `full`
 - `destination_country`, `country_name`, `currency`, `rail`
 - `archetype`: the class of rules the destination and rail fall under (see below)
-- `axis`: what is being validated: `account_and_agent`, `party`, `identification`, `card` or `wallet`
+- `axis`: what is being validated: `account_and_agent`, `party`, `identification`, `card`, `wallet`, `alias` or `name_match`
 - `beneficiary_type`: `individual` or `business`
 - `scenario`: what the case exercises, e.g. `IBAN_CHECK_DIGITS_INVALID`
-- `expected_result`: `PASS` or `FAIL`
+- `expected_result`: `PASS`, `FAIL`, or `WARN` (accepted only after the payer confirms, e.g. a close name match)
 - `failure_reason`: plain-language reason (negative cases)
 - `failed_field`: ISO element path, e.g. `CdtrAcct/Id/IBAN`
 - `rule_basis`: where the rule comes from (see below)
 - `confidence`: `high`, `medium` or `generic` (see below)
-- `notes`, plus `bank_reference` / `card_network` / `wallet_provider` where relevant
+- `notes`, plus `bank_reference` / `card_network` / `wallet_provider` / `name_match` where relevant
 - `beneficiary`: `Cdtr`, `CdtrAcct`, `CdtrAgt` blocks using pain.001 / pacs.008 element names
 
 ## Archetypes
@@ -83,6 +85,7 @@ individual-versus-business identification cases (2 to 4 positive, 13 or more neg
 | `RESTRICTED_DESTINATION` | Commonly sanctioned destinations (KP, IR, CU, SY) |
 | `CARD_PAN` | Push to card |
 | `WALLET_KNOWN_SCHEME` / `WALLET_GENERIC_MOBILE` | Mobile wallet with or without a named scheme |
+| `ALIAS_PROXY` | Alias addressing through a national directory (Pix, UPI, PayNow, PromptPay, DuitNow, PayID) |
 
 ## rule_basis
 
@@ -97,6 +100,8 @@ individual-versus-business identification cases (2 to 4 positive, 13 or more neg
 | E.164 / national numbering plan | Mobile number validity |
 | ISO 20022 external code list | Identification scheme code not in the published code set |
 | ISO 17442 (LEI) | LEI check digits |
+| Alias scheme rule | Key format of an alias scheme (Pix, UPI ...) |
+| Name-matching scheme (CoP/VoP) | Outcome a payee-verification service would typically return |
 | Platform policy - verify | Depends on your corridor or compliance rules; confirm the expected result |
 
 About 3,700 negative cases are `Platform policy - verify`. Treat their expected result as a proposal.
@@ -124,6 +129,32 @@ Negative cases cover a personal ID on a business and the reverse, wrong check di
 malformed LEI and birth details, and a business beneficiary on the card or wallet rail. Whether an identifier is
 *required* is a partner rule, so missing-ID cases are tagged `Platform policy - verify`.
 
+## Aliases and wallets
+
+Wallet beneficiaries are addressed by mobile number in E.164 format (`+254712178364`) in `CdtrAcct/Prxy`, type
+`MBNO`. Alias schemes use the same block with the key type that fits:
+
+| Country | Scheme | Key types |
+|---|---|---|
+| BR | Pix | CPF, CNPJ, email, phone, random key (UUID) |
+| IN | UPI | Virtual payment address (`name@handle`) |
+| SG | PayNow | Mobile, UEN |
+| TH | PromptPay | Mobile, national ID |
+| MY | DuitNow | Mobile, NRIC |
+| AU | PayID | Email, mobile, ABN |
+
+Email keys use the reserved `example.com/.org/.net` domains. The proxy value is free text in the ISO schema, so
+format failures here are numbering-plan, alias-scheme or platform rules, not schema errors.
+
+## Name matching
+
+For the UK (Confirmation of Payee), the SEPA zone (Verification of Payee), Australia and New Zealand, each
+bank_account destination gets name-matching vectors: the name registered on the account, the name supplied, and
+the expected outcome (`MATCH`, `CLOSE_MATCH`, `NO_MATCH`, and for the UK `MATCH_ACCOUNT_TYPE_DIFFERS`). They cover
+case, spacing, titles, name order, diacritics, joint accounts, initials, typos, middle names, different people,
+and business variants (legal suffix, ampersand, trading name). Close-match thresholds differ by provider, so
+those expectations are typical, not guaranteed. UK cases carry the CoP response code (`MBAM`, `ANNM`, `BANM`, `PANM`).
+
 ## confidence
 
 - **high**: official IBAN registry country, or a local scheme with a verified format or checksum.
@@ -146,12 +177,12 @@ malformed LEI and birth details, and a business beneficiary on the card or walle
    and does not belong to the named bank, `bank_reference` says so.
    To use your own list, put `bic_overrides.json` (`{"KE": ["XXXXKENX"]}`) in the directory you run from.
 2. **Cards and wallets in ISO 20022.** There is no native PAN element; PAN is carried in `CdtrAcct/Id/Othr` with
-   proprietary scheme `PAN`. Wallets use `CdtrAcct/Prxy` with type `MBNO`. Remap if your schema differs.
+   proprietary scheme `PAN`. Wallets and aliases use `CdtrAcct/Prxy`. Remap if your schema differs.
 3. **Synthetic numbers can collide with real ones.** PANs, IBANs and phone numbers are random but format-valid.
    Use only in non-production environments.
 4. **Restricted destinations** (KP, IR, CU, SY) carry a note; expected results depend on your compliance policy.
 5. **Not covered:** sanctions name screening, duplicate-beneficiary checks, source-country rules, per-partner
-   mandatory fields (purpose codes, relationship to sender), account-name verification.
+   mandatory fields (purpose codes, relationship to sender).
 
 ## Rebuild the bank reference
 

@@ -1,5 +1,5 @@
 """Shared random generator, run state, helpers and constants."""
-import collections, copy, csv, json, os, random, re, string, unicodedata
+import collections, copy, csv, json, os, random, re, string, unicodedata, uuid
 
 import phonenumbers as pn
 import pycountry
@@ -61,6 +61,8 @@ B_PHONE = "E.164 / national numbering plan"
 B_PLAT = "Platform policy - verify"
 B_EXT = "ISO 20022 external code list"
 B_LEI = "ISO 17442 (LEI)"
+B_ALIAS = "Alias scheme rule"
+B_NAME = "Name-matching scheme (CoP/VoP)"
 P_ID = ("Cdtr", "Id")
 
 P_NM = ("Cdtr", "Nm"); P_ADR = ("Cdtr", "PstlAdr")

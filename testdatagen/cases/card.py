@@ -39,7 +39,7 @@ def card_cases(cc, cname):
         ("PAN_FORMATTED_WITH_SPACES", P_ACCT, " ".join(p[i:i+4] for i in range(0, 16, 4)), "Card number contains spaces; digits only expected", B_PLAT),
         ("PAN_UNKNOWN_NETWORK", P_ACCT, unk, "Luhn-valid, but the leading digits (9) do not belong to a supported card network", B_CARD),
         ("PAN_ALL_ZEROS", P_ACCT, "0" * 16, "All-zero card number passes Luhn but is not a valid issuer range", B_CARD),
-        ("PAN_MISSING", ("CdtrAcct",), DEL, "Card number is missing", B_SCHEMA),
+        ("PAN_MISSING", ("CdtrAcct",), DEL, "Card number is missing (the account block is optional in the ISO schema, required for a card payout)", B_PLAT),
         ("CARDHOLDER_NAME_MISSING", P_NM, DEL, "Cardholder name is missing", B_PLAT)]:
         neg(cc, cname, rail, base, conf, sc, path, v, why, basis, extra=ex)
     neg(cc, cname, rail, base, conf, "BUSINESS_BENEFICIARY_ON_CARD", ("Cdtr",), party(cc, cname, "company"),

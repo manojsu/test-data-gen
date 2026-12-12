@@ -8,6 +8,8 @@ from .cases.card import card_cases
 from .cases.wallet import wallet_cases
 from .cases.party import party_cases
 from .cases.identification import type_cases
+from .cases.alias import alias_cases
+from .cases.namematch import name_match_cases
 from . import tiers
 
 BANK_RAILS = ("wire", "bank_account")
@@ -20,24 +22,40 @@ def archetype(cc, rail):
 
 def build(seed_value):
     reset(); seed(seed_value)
+    pri = set(tiers.priority()); n = 0
     for cc, cname in COUNTRIES:
         if cc in EXCLUDE: SKIPPED.append((cc, cname, EXCLUDE[cc])); continue
         cur = currency(cc)
         if not cur: SKIPPED.append((cc, cname, "no ISO currency mapping")); continue
-        CCY[cc] = cur
+        CCY[cc] = cur; n += 1
         is_iban = has_iban_spec(IBAN_PARENT.get(cc, cc))
+        base = {}
         for rail in BANK_RAILS:
             start = len(RECORDS)
             if cc in LOCAL and (rail == "bank_account" or not (is_iban and IBAN_PARENT.get(cc, cc) in IBAN_OFFICIAL)): local_cases(cc, cname, rail)
             elif is_iban: iban_cases(cc, cname, rail)
             else: generic_cases(cc, cname, rail)
-            if rail == "wire": wire_base, wire_co = RECORDS[start], RECORDS[start + 1]
-        party_cases(cc, cname, wire_base["beneficiary"], "wire", wire_base["confidence"])
-        type_cases(cc, cname, wire_base["beneficiary"], wire_co["beneficiary"], wire_base["confidence"])
-        card_cases(cc, cname)
-        if not wallet_cases(cc, cname): SKIPPED.append((cc, cname, "wallet rail only: no mobile numbering data"))
+            base[rail] = (RECORDS[start], RECORDS[start + 1])      # (individual, company) positives
+        start = len(RECORDS); card_cases(cc, cname); base["card"] = (RECORDS[start], None)
+        start = len(RECORDS)
+        if wallet_cases(cc, cname): base["wallet"] = (RECORDS[start], None)
+        else: SKIPPED.append((cc, cname, "wallet rail only: no mobile numbering data"))
+        alias_cases(cc, cname)
+        # Rail parity: name, address and currency cases run on the wire rail everywhere, on every rail for
+        # priority destinations, and on one further rail (rotating) elsewhere, so each scenario meets each rail.
+        extra = ("bank_account", "card", "wallet")
+        rails = ("wire",) + (extra if cc in pri else (extra[n % 3],))
+        for rail in rails:
+            if rail in base:
+                party_cases(cc, cname, base[rail][0]["beneficiary"], rail, base[rail][0]["confidence"])
+        for rail in BANK_RAILS:
+            if rail == "wire" or cc in pri or n % 2 == 0:
+                ind, co = base[rail]
+                type_cases(cc, cname, ind["beneficiary"], co["beneficiary"], ind["confidence"], rail)
+        ind, co = base["bank_account"]
+        name_match_cases(cc, cname, ind["beneficiary"], co["beneficiary"], ind["confidence"])
     for r in RECORDS:
-        r["archetype"] = archetype(r["destination_country"], r["rail"])
+        r.setdefault("archetype", archetype(r["destination_country"], r["rail"]))
     tiers.assign(RECORDS)
     # stable, readable key order
     lead = ["test_id", "tier", "destination_country", "country_name", "currency", "rail", "archetype", "axis", "beneficiary_type"]
