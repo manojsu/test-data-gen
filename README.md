@@ -38,6 +38,14 @@ Every case carries three plain-language fields, so nobody has to decode element 
 
     python3 -m testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO
 
+## Browsing the cases
+
+Every run writes `output/explorer.html`: one self-contained page, no server and nothing to install. Double-click
+it. It filters by country, rail, expected result and area, shows any case in plain language with the changed
+field next to its valid value, copies the values for a form or the JSON for an API call, and has a coverage
+view of every country and rail. A full run embeds the smoke and standard tiers (about 11 MB); the rest stay in
+the JSON files. `--no-explorer` skips it.
+
 ## Using the cases with your own API
 
 The data is in ISO 20022 terms; your API is not. An adapter file maps one to the other, once:
@@ -82,7 +90,7 @@ replace it with your own top corridors.
 | `directory/` | Optional: your own bank directory extract (see `directory/README.md`) |
 | `build_reference.py` | Rebuilds `reference/banks.json` from the source snapshot |
 | `tests/` | Self-checks, run in CI on every push |
-| `output/` | Generated files (not committed): `beneficiaries.json/.csv`, `payments.json/.csv`, `corridors.csv`, `mock_plan.json`, `coverage.csv`, `skipped.csv`, and `xml/` when requested |
+| `output/` | Generated files (not committed): `beneficiaries.json/.csv`, `payments.json/.csv`, `explorer.html`, `corridors.csv`, `mock_plan.json`, `coverage.csv`, `skipped.csv`, and `xml/` when requested |
 
 ## Beneficiary cases
 

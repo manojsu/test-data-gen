@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import adapter as adp, build, describe, explain, export as exp, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
+from testdatagen import adapter as adp, build, describe, explain, explorer, export as exp, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -522,3 +522,16 @@ def test_exports(payments, tmp_path):
     rows = list(_csv.DictReader((tmp_path / "example_payment_api.manual_tests.csv").open(encoding="utf-8-sig")))
     assert len(rows) == len(some) and all(r["Title"] and r["Steps"] and r["Expected result"] for r in rows)
     assert "1. " in rows[0]["Steps"] and "Payer name" in rows[0]["Steps"]
+
+def test_explorer_is_one_self_contained_page(records, payments):
+    smoke_b, smoke_p = tiers.select(records, "smoke"), tiers.select(payments, "smoke")
+    html = explorer.build(smoke_b, smoke_p, "test")
+    assert html.startswith("<!DOCTYPE html>") and "src=" not in html and "href=" not in html      # no external scripts, styles or links
+    data = html.split('<script id="data" type="application/json">', 1)[1].split("</script>", 1)[0]
+    cases = json.loads(data.replace("<\\/", "</"))
+    assert len(cases) == len(smoke_b) + len(smoke_p)
+    one = next(c for c in cases if c["id"] == "IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO")
+    assert one["e"] == "FAIL" and one["m"][0]["label"] == "Bank clearing code" and one["j"]["beneficiary"]["Cdtr"]["Nm"]
+    big = explorer.build(records, payments)                                                    # too many to embed: falls back to smoke + standard
+    n = len(json.loads(big.split('<script id="data" type="application/json">', 1)[1].split("</script>", 1)[0].replace("<\\/", "</")))
+    assert n == len(tiers.select(records, "standard")) + len(tiers.select(payments, "standard"))
