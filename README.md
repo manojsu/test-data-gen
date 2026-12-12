@@ -60,14 +60,16 @@ replace it with your own top corridors.
 | Rail | Positive | Negative | Warning |
 |---|---|---|---|
 | wire | 3,196 | 11,569 | 60 |
-| bank_account | 2,144 | 6,360 | 218 |
-| card | 1,281 | 4,282 | 0 |
-| wallet | 1,040 | 4,733 | 0 |
+| bank_account | 2,570 | 7,820 | 218 |
+| card | 1,396 | 4,683 | 20 |
+| wallet | 1,197 | 5,155 | 41 |
 
 Validation axes: account and beneficiary bank, party (name, address, currency), identification (individual
-versus business), card, wallet, alias, name match and screening. Party cases run on the wire rail for every country, on all
-four rails for priority destinations, and on one further rail (rotating) elsewhere, so every party scenario is
-exercised on every rail. Identification cases run on wire everywhere and on bank_account for about half.
+versus business), card, wallet, alias, name match and screening. Party cases run on the wire rail for every
+country, on all four rails for priority destinations, and on one further rail (rotating) elsewhere, so every party
+scenario is exercised on every rail. Identification runs on both bank rails everywhere, and on card and wallet
+for the priority destinations and a quarter of the rest. Name checks run on bank accounts, cards, wallets with a
+named provider and alias schemes.
 
 ## Record layout
 
@@ -244,6 +246,10 @@ Canada and Australia. Email aliases always use the reserved `example` domains. N
 IBANs, account numbers or most countries' mobile numbers, so those stay random; `collision_safe` on each record
 says which is which.
 
+`--strict-safe-mode` fails closed: it drops every case that is not `collision_safe` and lists what it dropped in
+`skipped.csv`. Because no reserved range exists for bank accounts, that removes the wire and bank-account cases
+entirely, so it suits card and wallet simulators, not a general run.
+
 ## Running against a live system
 
 The generated data is frozen on purpose: a fixed "today" and fixed identifiers, so it can be version-controlled
@@ -363,6 +369,10 @@ the expected outcome (`MATCH`, `CLOSE_MATCH`, `NO_MATCH`, and for the UK `MATCH_
 case, spacing, titles, name order, diacritics, joint accounts, initials, typos, middle names, different people,
 and business variants (legal suffix, ampersand, trading name). Close-match thresholds differ by provider, so
 those expectations are typical, not guaranteed. UK cases carry the CoP response code (`MBAM`, `ANNM`, `BANM`, `PANM`).
+
+Rails that return the registered name before the payment is sent get a shorter set (exact, case, one-character
+typo, different person): alias directories (Pix, UPI, PayNow, PromptPay, DuitNow, PayID), wallets with a named
+provider, and card account-name inquiry.
 
 ## confidence
 

@@ -63,3 +63,20 @@ def type_cases(cc, cname, ind, co, conf, rail="wire"):
         b = copy.deepcopy(ind); setp(b, P_ID, {"PrvtId": {"Othr": {"Id": bv["gen"](), "SchmeNm": {"Cd": bv["code"]}}}})
         rec(cc, cname, rail, "BUSINESS_ID_ON_INDIVIDUAL", b, conf, "FAIL", f"Individual beneficiary carries a business {bv['label']}: {DISTINCT_WHY[cc]}",
             xp(P_ID + ("PrvtId", "Othr", "Id")), B_SCHEME, btype="individual")
+
+
+def individual_id_cases(cc, cname, ind, conf, rail):
+    """Identification cases for rails that pay individuals only (card, wallet)."""
+    CTX["axis"] = "identification"
+    town = cinfo(cc, cname)[0]
+    birth = {"BirthDt": f"{R.randint(1950, 2004)}-{R.randint(1, 12):02d}-{R.randint(1, 28):02d}", "CityOfBirth": town, "CtryOfBirth": cc}
+    i1 = copy.deepcopy(ind); cur = i1["Cdtr"].get("Id", {}).get("PrvtId", {})
+    i1["Cdtr"]["Id"] = {"PrvtId": {"DtAndPlcOfBirth": birth, **cur}}
+    rec(cc, cname, rail, "VALID_INDIVIDUAL_WITH_BIRTH_DETAILS", i1, conf, btype="individual")
+    NI = lambda sc, path, v, why, basis: neg(cc, cname, rail, i1, conf, sc, path, v, why, basis, btype="individual")
+    PB = P_ID + ("PrvtId", "DtAndPlcOfBirth"); lei = lei_gen()
+    NI("BIRTH_DATE_NOT_ISO_FORMAT", PB + ("BirthDt",), "31/12/1985", "Birth date must be an ISO date (YYYY-MM-DD)", B_SCHEMA)
+    NI("BIRTH_DATE_IN_FUTURE", PB + ("BirthDt",), "2031-01-01", "Birth date is in the future", B_PLAT)
+    NI("BIRTH_CITY_MISSING", PB + ("CityOfBirth",), DEL, "City of birth is mandatory when birth details are supplied", B_SCHEMA)
+    NI("BOTH_ORG_AND_PRIVATE_ID", P_ID + ("OrgId",), {"LEI": lei}, "Party identification is a choice: organisation or private, not both", B_SCHEMA)
+    NI("ORGANISATION_ID_ON_INDIVIDUAL", P_ID, {"OrgId": {"LEI": lei}}, "Beneficiary is an individual but carries an organisation identifier (LEI)", B_PLAT)

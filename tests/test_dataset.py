@@ -427,3 +427,22 @@ def test_application_header(payments):
     import xml.etree.ElementTree as ET
     root = ET.fromstring(env.encode())
     assert [c.tag.split("}")[1] for c in root] == ["AppHdr", "Document"]
+
+def test_strict_safe_mode_fails_closed(tmp_path):
+    out = tmp_path / "strict"
+    subprocess.run([sys.executable, "-m", "testdatagen", "--strict-safe-mode", "--tier", "standard", "--out", str(out)], cwd=ROOT, check=True, capture_output=True)
+    recs = json.loads((out / "beneficiaries.json").read_text()) + json.loads((out / "payments.json").read_text())
+    assert recs and all(r["collision_safe"] for r in recs)
+    assert {r["rail"] for r in recs} <= {"card", "wallet"}                 # no reserved range exists for bank accounts
+    skipped = (out / "skipped.csv").read_text()
+    assert "strict safe mode" in skipped and "wire" in skipped
+
+def test_name_checks_and_identification_reach_every_rail(records):
+    nm = {(r["rail"], r["name_match"]["expected_outcome"]) for r in records if r["axis"] == "name_match"}
+    for rail in ("bank_account", "card", "wallet"):
+        assert {(rail, "MATCH"), (rail, "CLOSE_MATCH"), (rail, "NO_MATCH")} <= nm, rail
+    schemes = {r["name_match"]["scheme"] for r in records if r["axis"] == "name_match"}
+    assert {"Pix directory name lookup", "UPI directory name lookup", "Card account name inquiry"} <= schemes
+    assert {r["rail"] for r in records if r["axis"] == "identification"} == {"wire", "bank_account", "card", "wallet"}
+    bank = {r["destination_country"] for r in records if r["axis"] == "identification" and r["rail"] == "bank_account"}
+    assert len(bank) > 230

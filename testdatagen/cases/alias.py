@@ -57,7 +57,8 @@ def acct_id(v):
     return v if len(v) <= 34 else v.replace("-", "")[:34]
 
 def alias_cases(cc, cname):
-    if cc not in ALIASES: return
+    if cc not in ALIASES: return None
+    first_individual = None
     CTX["axis"] = "alias"; rail = "wallet"
     scheme, code, conf, keys = ALIASES[cc]
     note = f"{scheme} alias: resolves to a bank account through the national directory. Modelled on the wallet rail because it is addressed by proxy."
@@ -68,7 +69,8 @@ def alias_cases(cc, cname):
         base = {"Cdtr": party(cc, cname, "company" if bt == "business" else "person"),
                 "CdtrAcct": {"Id": {"Othr": {"Id": acct_id(val), "SchmeNm": {"Prtry": code}}}, "Ccy": CCY[cc],
                              "Prxy": {"Tp": {k["tp"][0]: k["tp"][1]}, "Id": val}}}
-        rec(cc, cname, rail, f"VALID_{tag}", base, conf, notes=note, extra=ex, btype=bt)
+        r0 = rec(cc, cname, rail, f"VALID_{tag}", base, conf, notes=note, extra=ex, btype=bt)
+        if bt == "individual" and first_individual is None: first_individual = r0
         def N(sc, v, why, basis=B_ALIAS, path=P_PRXID):
             b = copy.deepcopy(base); setp(b, path, v)
             if path == P_PRXID: setp(b, P_ACCT, acct_id(v))
@@ -101,3 +103,4 @@ def alias_cases(cc, cname):
              "Prxy": {"Tp": {pk["tp"][0]: pk["tp"][1]}, "Id": v}}}
         rec(cc, cname, rail, f"{code}_PERSONAL_KEY_ON_BUSINESS", b, conf, "FAIL", f"Business beneficiary addressed by a personal {scheme} key",
             xp(P_PRXY), B_PLAT, extra=ex, btype="business")
+    return first_individual

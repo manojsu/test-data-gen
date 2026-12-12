@@ -18,6 +18,7 @@ def main(argv=None):
     ap.add_argument("--app-header", action="store_true", help="with --xml pacs.008: wrap each message with its business application header (head.001)")
     ap.add_argument("--digest", action="store_true", help="print a SHA-256 digest of the generated JSON, to compare runs and machines")
     ap.add_argument("--safe-mode", action="store_true", help="use reserved test ranges where they exist (card numbers; US, CA and AU mobile numbers)")
+    ap.add_argument("--strict-safe-mode", action="store_true", help="safe mode that fails closed: drop every case without a reserved test range (most bank-account cases)")
     args = ap.parse_args(argv)
     from . import build, tiers, writers
     from .core import PAYMENTS
@@ -28,7 +29,7 @@ def main(argv=None):
             want = {c.upper() for c in args.country}
             rs = [r for r in rs if r["destination_country"] in want]
         return rs
-    records = pick(build.build(args.seed, safe=args.safe_mode)); payments = pick(PAYMENTS)
+    records = pick(build.build(args.seed, safe=args.safe_mode, strict=args.strict_safe_mode)); payments = pick(PAYMENTS)
     writers.write(args.out, records); writers.write_payments(args.out, payments)
     ncor = writers.write_corridors(args.out, payments)
     if args.xml: print(f"{writers.write_xml(args.out, payments, args.xml, args.app_header)} XML messages written to {args.out}/xml")

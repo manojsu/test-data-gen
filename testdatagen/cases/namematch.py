@@ -71,3 +71,24 @@ def name_match_cases(cc, cname, ind, co, conf):
              "Name matches, but the payer said personal and the account is a business account", co, "individual", "personal", "BANM")
         emit("BUSINESS_REQUEST_PERSONAL_ACCOUNT", reg, reg, "MATCH_ACCOUNT_TYPE_DIFFERS",
              "Name matches, but the payer said business and the account is a personal account", ind, "business", "business", "PANM")
+
+
+def lookup_name_cases(cc, cname, base, conf, rail, scheme, prefix="NAME_MATCH"):
+    """
+    Name check on a rail where the payee's registered name comes back before the payment is sent:
+    alias directories (Pix, UPI, PayNow ...), wallet providers and card account-name inquiry.
+    """
+    CTX["axis"] = "name_match"
+    first_pool, last_pool = POOLS[cinfo(cc, cname)[1]]
+    reg = base["Cdtr"]["Nm"]; parts = reg.split()
+    f2 = next(x for x in first_pool if x not in parts); l2 = next(x for x in last_pool if x not in parts)
+    typo = lambda s: s[:2] + s[3] + s[2] + s[4:] if len(s) > 4 else s + "e"
+    for sc, supplied, outcome, why in [
+        ("EXACT", reg, "MATCH", ""),
+        ("CASE_DIFFERENCE", reg.upper(), "MATCH", "Upper and lower case are ignored"),
+        ("ONE_CHARACTER_TYPO", " ".join(parts[:-1] + [typo(parts[-1])]), "CLOSE_MATCH", "Name differs from the registered name by one character"),
+        ("DIFFERENT_PERSON", f"{f2} {l2}", "NO_MATCH", "Name does not match the registered holder")]:
+        b = copy.deepcopy(base); b["Cdtr"]["Nm"] = supplied; res = RESULT[outcome]
+        rec(cc, cname, rail, f"{prefix}_{sc}", b, conf, res, why if res != "PASS" else "", "Cdtr/Nm" if res != "PASS" else "",
+            B_NAME if res != "PASS" else "", notes=why if res == "PASS" else "",
+            extra={"name_match": {"scheme": scheme, "registered_account_name": reg, "supplied_name": supplied, "expected_outcome": outcome}}, btype="individual")
