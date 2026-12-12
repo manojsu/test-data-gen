@@ -38,6 +38,24 @@ Every case carries three plain-language fields, so nobody has to decode element 
 
     python3 -m testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO
 
+## Using the cases with your own API
+
+The data is in ISO 20022 terms; your API is not. An adapter file maps one to the other, once:
+
+    python3 -m testdatagen export --adapter config/adapters/example_payment_api.yaml --in output --out export
+
+`config/adapters/` has two examples (payments and payee creation). On the left of each line is a field of your
+payload, on the right where its value comes from. From that file `export` writes:
+
+- `*.payloads.json`: request bodies in your shape, with the expected result and your own error codes;
+- `*.postman_collection.json`: a Postman collection (also opens in Bruno and Insomnia) with one request per case
+  and a test that checks the status and error code;
+- `*.manual_tests.csv`: one row per case in plain language (title, numbered steps with human field labels,
+  expected result), for a test-management tool or a manual run.
+
+`error_map` translates ISO reason codes into the codes your API returns. Fields whose source is absent are left
+out of the payload, so a missing-field case stays missing.
+
 ## Tiers
 
 | Tier | Beneficiary cases | Payment cases | What it holds | When to run |

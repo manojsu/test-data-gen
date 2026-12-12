@@ -1,0 +1,66 @@
+# Example adapter: maps the generated payment cases onto an imaginary REST API.
+# Copy this file, rename the fields on the left to your API's own, and export.
+#
+#   python3 -m testdatagen export --adapter config/adapters/example_payment_api.yaml --in output --out export
+#
+# Left side: a field in YOUR payload (dots make nested objects).
+# Right side: where the value comes from. "A | B" means use A, or B when A is absent.
+#   - an ISO 20022 element path, e.g. Cdtr/Nm or InstdAmt/value
+#   - @name for a field of the test case itself, e.g. @rail or @destination_country
+# A field whose source is absent is left out of the payload, which is how missing-field cases stay missing.
+name: example_payment_api
+dataset: payments                       # payments | beneficiaries
+
+request:
+  method: POST
+  url: "{{baseUrl}}/v1/payments"
+  headers: {Content-Type: application/json, Authorization: "Bearer {{token}}"}
+
+fields:
+  reference: PmtId/EndToEndId
+  trackingId: PmtId/UETR
+  executionDate: ReqdExctnDt/Dt
+  amount.value: InstdAmt/value | EqvtAmt/Amt/value
+  amount.currency: InstdAmt/Ccy | EqvtAmt/Amt/Ccy
+  chargeBearer: ChrgBr
+  purposeCode: Purp/Cd
+  paymentReference: RmtInf/Ustrd
+  rail: "@rail"
+  payer.name: Dbtr/Nm
+  payer.country: Dbtr/PstlAdr/Ctry
+  payer.accountNumber: DbtrAcct/Id/Othr/Id
+  payer.fundingCurrency: DbtrAcct/Ccy
+  payee.name: Cdtr/Nm
+  payee.address.street: Cdtr/PstlAdr/StrtNm
+  payee.address.buildingNumber: Cdtr/PstlAdr/BldgNb
+  payee.address.postalCode: Cdtr/PstlAdr/PstCd
+  payee.address.city: Cdtr/PstlAdr/TwnNm
+  payee.address.country: Cdtr/PstlAdr/Ctry
+  payee.address.lines: Cdtr/PstlAdr/AdrLine
+  payee.accountNumber: CdtrAcct/Id/IBAN | CdtrAcct/Id/Othr/Id
+  payee.alias: CdtrAcct/Prxy/Id
+  payee.bankBic: CdtrAgt/FinInstnId/BICFI
+  payee.bankCode: CdtrAgt/FinInstnId/ClrSysMmbId/MmbId
+  correspondentBic: IntrmyAgt1/FinInstnId/BICFI
+
+# Values added to every payload as they are.
+constants:
+  channel: API
+
+# How your API answers, used by the Postman tests and by the runner.
+response:
+  accepted_status: [200, 201, 202]
+  rejected_status: [400, 422]
+  error_code_path: error.code            # where the error code sits in the response body
+
+# ISO reason code -> the error codes YOUR API returns for it. A case passes if the response carries any of them.
+error_map:
+  AC01: [ERR_INVALID_ACCOUNT, ERR_BAD_IBAN]
+  RC01: [ERR_UNKNOWN_BIC]
+  RC04: [ERR_MISSING_BANK]
+  RC08: [ERR_INVALID_BANK_CODE]
+  BE04: [ERR_INVALID_ADDRESS]
+  BE22: [ERR_MISSING_NAME]
+  AM12: [ERR_INVALID_AMOUNT]
+  FF07: [ERR_INVALID_PURPOSE]
+  RR04: [ERR_COMPLIANCE]

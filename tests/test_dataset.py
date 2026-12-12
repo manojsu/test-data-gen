@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import build, describe, explain, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
+from testdatagen import adapter as adp, build, describe, explain, export as exp, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -489,3 +489,36 @@ def test_explain_card_and_form_values(records):
     assert "What was changed" in card and "IBAN" in card and "How to verify" in card and r["mutation"][0]["valid"] in card
     labels = [lab for lab, _ in describe.form_values(r)]
     assert labels[0] == "Beneficiary name" and "IBAN" in labels and "Bank BIC (SWIFT code)" in labels and len(labels) == len(set(labels))
+
+ADAPTERS = os.path.join(ROOT, "config", "adapters")
+def test_adapter_maps_cases_to_an_api_payload(records, payments):
+    a = adp.load(os.path.join(ADAPTERS, "example_payment_api.yaml"))
+    ok = next(r for r in payments if r["scenario"] == "VALID_PAYMENT" and r["destination_country"] == "DE" and r["rail"] == "wire" and r["target_currency"] == "EUR")
+    p = adp.payload(ok, a)
+    assert p["payee"]["name"] == ok["beneficiary"]["Cdtr"]["Nm"] and p["payee"]["accountNumber"] == ok["beneficiary"]["CdtrAcct"]["Id"]["IBAN"]
+    assert p["amount"] == {"value": ok["payment"]["InstdAmt"]["value"], "currency": "EUR"} and p["channel"] == "API" and p["rail"] == "wire"
+    india = next(r for r in payments if r["scenario"] == "VALID_PAYMENT" and r["destination_country"] == "IN" and r["rail"] == "wire")
+    assert adp.payload(india, a)["payee"]["accountNumber"] == india["beneficiary"]["CdtrAcct"]["Id"]["Othr"]["Id"]      # second alternative
+    missing = next(r for r in payments if r["scenario"] == "DEBTOR_NAME_MISSING")
+    assert "name" not in adp.payload(missing, a)["payer"]                                                            # stays missing
+    bad = next(r for r in payments if r["scenario"] == "PURPOSE_CODE_UNKNOWN")
+    assert adp.expected(bad, a) == {"result": "FAIL", "iso_reason_code": "FF07", "error_codes": ["ERR_INVALID_PURPOSE"]}
+    b = adp.load(os.path.join(ADAPTERS, "example_payee_api.yaml"))
+    biz = next(r for r in records if r["scenario"] == "VALID_BUSINESS_WITH_LEI")
+    assert adp.payload(biz, b)["type"] == "business" and adp.payload(biz, b)["lei"] == biz["beneficiary"]["Cdtr"]["Id"]["OrgId"]["LEI"]
+
+def test_exports(payments, tmp_path):
+    a = adp.load(os.path.join(ADAPTERS, "example_payment_api.yaml"))
+    some = [r for r in tiers.select(payments, "smoke") if r["destination_country"] in ("IN", "US")]
+    done = exp.write(str(tmp_path), some, a, ["payloads", "postman", "manual"])
+    assert len(done) == 3
+    col = json.loads((tmp_path / "example_payment_api.postman_collection.json").read_text())
+    items = [i for folder in col["item"] for i in folder["item"]]
+    assert len(items) == len(some) and col["info"]["schema"].endswith("v2.1.0/collection.json")
+    one = next(i for i in items if "PURPOSE_CODE_UNKNOWN" in i["name"])
+    script = "\n".join(one["event"][0]["script"]["exec"])
+    assert "ERR_INVALID_PURPOSE" in script and "[400, 422]" in script and json.loads(one["request"]["body"]["raw"])["purposeCode"] == "ZZZZ"
+    import csv as _csv
+    rows = list(_csv.DictReader((tmp_path / "example_payment_api.manual_tests.csv").open(encoding="utf-8-sig")))
+    assert len(rows) == len(some) and all(r["Title"] and r["Steps"] and r["Expected result"] for r in rows)
+    assert "1. " in rows[0]["Steps"] and "Payer name" in rows[0]["Steps"]
