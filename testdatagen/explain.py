@@ -1,4 +1,4 @@
-"""explain: print one case as a plain-language card.   python3 -m testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO"""
+"""explain: print one case as a plain-language card.   testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO"""
 import argparse, json, os, textwrap
 from . import describe
 

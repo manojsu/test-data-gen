@@ -1,7 +1,7 @@
 """
 export: write the cases in the shape a team actually uses.
 
-    python3 -m testdatagen export --adapter config/adapters/example_payment_api.yaml --in output --out export
+    testdatagen export --adapter config/adapters/example_payment_api.yaml --in output --out export
 
 Formats: payloads (JSON), postman (collection v2.1 with a test per request), manual (CSV for a test-management
 tool or a manual run, in plain language).

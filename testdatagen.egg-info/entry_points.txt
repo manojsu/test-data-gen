@@ -1,3 +1,0 @@
-[console_scripts]
-tdg = testdatagen.cli:main
-testdatagen = testdatagen.cli:main

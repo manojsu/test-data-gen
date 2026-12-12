@@ -14,27 +14,38 @@ Every value is synthetic. See [ROADMAP.md](ROADMAP.md) for what comes next.
 
 | If you want to | Start with |
 |---|---|
-| Understand what a case tests | `python3 -m testdatagen explain <test id>`, or open `output/explorer.html` |
-| Get the cases for one job | `python3 -m testdatagen pack --list` |
-| Send the cases to your own API | An adapter and `export` or `run` (see below) |
-| Run them in CI | `--tier smoke`, then `materialize` or `run` for a live system |
-| Get platform rules signed off | `python3 -m testdatagen policy export` |
+| See it work in two minutes | [Quick start](#quick-start) |
+| Understand what a case tests | `testdatagen explain <test id>`, or open `output/explorer.html` |
+| Get the cases for one job | `testdatagen pack --list` |
+| Send the cases to your own API | An adapter, checked with `adapter check`, then `export` or `run` |
+| Run them in CI and gate a release | `run --tier smoke --scorecard`, then `scorecard-diff` against a baseline |
+| See what a change to the rules did | `testdatagen diff old_output new_output` |
+| Get platform rules signed off | `testdatagen policy export` |
+| Every command and option | [Command reference](#command-reference) |
 
 ## Quick start
 
-    pip install -r requirements.txt
-    python3 -m testdatagen                    # full set, written to output/
-    python3 -m testdatagen --tier smoke       # a few hundred cases for every pull request
-    python3 -m testdatagen --tier standard --rail wire --country IN --country PH
-    python3 -m testdatagen --tier smoke --xml pain.001 --xml pacs.008     # also write XML messages
-    python3 -m testdatagen --safe-mode        # reserved test ranges where they exist
-    python3 -m testdatagen materialize --in output --out runs/today       # fresh dates and IDs for a live run
-    pytest -q                                 # self-checks on the generated data
+Install it, then watch it test something. Nothing needs generating first.
 
-The same `--seed` reproduces the same data, byte for byte, on every supported Python version (checked on 3.10
-and 3.13; CI runs 3.10 and 3.12 against a recorded digest). Values in one block (a country, rail and axis) depend
-only on the seed and that block, so adding or reordering cases elsewhere does not change them. `--digest` prints
-a SHA-256 of the output for comparing runs and machines.
+    pip install git+https://github.com/manojsu/test-data-gen        # or, from a checkout:  pip install .
+
+    testdatagen run --demo --country IN --country PK                 # 1. run cases against a stand-in platform
+    testdatagen pack new-corridor --country PH                       # 2. everything to sign off one destination
+    testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO             # 3. read one case in plain language
+
+1. `run --demo` sends the smoke cases for India and Pakistan to a deliberately half-built platform that ships
+   with the tool, and prints a scorecard per corridor: what passed, what the platform let through that it should
+   have refused, and which failures look like stale bank data and not a defect. Swap `--demo` for your own
+   executor and that is your test run (see [Running the cases against your system](#running-the-cases-against-your-system)).
+2. `pack new-corridor` writes the cases for the Philippines to `packs/`, with an explorer page to browse them
+   (double-click `explorer.html`) and a checklist of what is covered.
+3. `explain` prints a case as a card: what was changed from a valid case, what to expect, and why.
+
+Each command takes about ten seconds, because it builds the cases in memory. To write the whole data set to
+disk and work from files, see the [Command reference](#command-reference).
+
+`tdg` is a short alias for `testdatagen`. From a checkout without installing, `python3 -m testdatagen` does the
+same after `pip install -r requirements.txt`.
 
 ## Reading a case without knowing ISO 20022
 
@@ -47,16 +58,16 @@ Every case carries three plain-language fields, so nobody has to decode element 
 
 `explain` prints any case as a card, with every value under a human label (Beneficiary name, IBAN, Bank BIC ...):
 
-    python3 -m testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO
+    testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO
 
 ## Packs: the cases for a job
 
 You should not need to know tiers, axes or archetypes to get the right cases. A pack is named after the job:
 
-    python3 -m testdatagen pack --list
-    python3 -m testdatagen pack new-corridor --country PH      # everything to sign off one destination
-    python3 -m testdatagen pack ui-payee-form --country BR     # beneficiary cases as plain form fields
-    python3 -m testdatagen pack regression-fast                # the quick gate for every pull request
+    testdatagen pack --list
+    testdatagen pack new-corridor --country PH      # everything to sign off one destination
+    testdatagen pack ui-payee-form --country BR     # beneficiary cases as plain form fields
+    testdatagen pack regression-fast                # the quick gate for every pull request
 
 `new-corridor` writes the data, an explorer page and `checklist.md`: what is covered per rail and area, and the
 platform decisions those cases rest on that nobody has confirmed yet. `ui-payee-form` writes one row per case
@@ -74,10 +85,11 @@ the JSON files. `--no-explorer` skips it.
 
 The data is in ISO 20022 terms; your API is not. An adapter file maps one to the other, once:
 
-    python3 -m testdatagen export --adapter config/adapters/example_payment_api.yaml --in output --out export
+    testdatagen export --adapter config/adapters/example_payment_api.yaml --in output --out export
 
-`config/adapters/` has two examples (payments and payee creation). On the left of each line is a field of your
-payload, on the right where its value comes from. From that file `export` writes:
+`config/adapters/` has three examples (payments, payee creation, and a payment API that takes a payee ID). On the
+left of each line is a field of your payload, on the right where its value comes from. From that file `export`
+writes:
 
 - `*.payloads.json`: request bodies in your shape, with the expected result and your own error codes;
 - `*.postman_collection.json`: a Postman collection (also opens in Bruno and Insomnia) with one request per case
@@ -87,6 +99,33 @@ payload, on the right where its value comes from. From that file `export` writes
 
 `error_map` translates ISO reason codes into the codes your API returns. Fields whose source is absent are left
 out of the payload, so a missing-field case stays missing.
+
+### When a field needs more than copying
+
+A source can be written in full to reshape the value on the way:
+
+    fees:            {from: ChrgBr, map: {SHAR: shared, DEBT: payer_pays, CRED: payee_pays}}
+    payer.firstName: {from: Dbtr/Nm, transform: first_word}
+    payer.lastName:  {from: Dbtr/Nm, transform: rest_words}
+    executionDate:   {from: ReqdExctnDt/Dt, transform: no_dashes}
+    channel:         {from: "@rail", default: wire}
+
+- `map` translates an enum. A value with no entry is sent unchanged, so an invalid code stays invalid.
+- `transform` takes one name or a list, applied in order: `upper`, `lower`, `strip`, `string`, `number`,
+  `first_word`, `rest_words`, `last_word`, `all_but_last_word`, `digits_only`, `no_dashes`, `first`, `join`.
+  `number` leaves a value alone when it is not a number, so a broken amount stays broken.
+- `default` is used when the source is absent. It also fills in cases that test a missing value, which stops
+  them testing it; `adapter check` tells you when that happens.
+
+### Check an adapter before using it
+
+    testdatagen adapter check config/adapters/my_api.yaml --show PAY-CA-DE-wire-AMOUNT_NOT_NUMERIC
+
+It builds every case through the adapter and reports: paths that match no element (with the nearest real one),
+fields that never get a value, negative cases whose changed field the adapter does not send (they would reach
+your system as valid payloads and be scored as misses), defaults that hide missing-value cases, valid enum
+values a `map` does not cover, and reason codes with no entry in `error_map`. `--show` prints the payload for
+one case. It exits 1 only for mistakes; the rest are warnings to read once.
 
 ## Running the cases against your system
 
@@ -102,14 +141,79 @@ Data files alone leave every team writing the same loop. The runner needs one fu
 
 Then:
 
-    python3 -m testdatagen run --executor my_tests/execute.py:execute \
-        --adapter config/adapters/my_api.yaml --tier smoke --country IN
+    testdatagen run --executor my_tests/execute.py:execute \
+        --adapter config/adapters/my_api.yaml --tier smoke --country IN --scorecard today.json
 
 It picks the cases, re-stamps dates and identifiers, builds your payload through the adapter, and compares the
 outcome with the expectation. A rejection with an unexpected error code fails as "possibly for the wrong reason".
 The scorecard reads per corridor, e.g. `India - Wire: 61/64 passed - 3 failed`, with the failing case IDs, and
-`--scorecard file.json` writes it for a dashboard. `examples/fake_platform.py` is a deliberately incomplete
-stand-in you can run to see it work.
+`--scorecard file.json` writes every result for a dashboard or a release gate. `testdatagen/demo.py` is the
+stand-in behind `--demo`; copy it to start your own executor.
+
+Real systems are rarely one call. Define any of these next to `execute` and the runner uses them:
+
+| Function | When your system | What the runner does |
+|---|---|---|
+| `poll(handle)` | answers "pending" and settles later | `execute` returns `ActualOutcome("PENDING", handle=payment_id)`; the runner calls `poll` until the outcome is decided, or fails the case after `--poll-timeout` seconds (`--poll-interval` sets the pause) |
+| `recall(handle)` | supports asking for a payment back | called for the recall cases once the payment is accepted |
+| `create_payee(payload)` | wants the payee created first | called before each payment; the returned `handle` is put into the payment payload at the adapter's `payee.id_field`. A payee that is refused counts as the system's answer to the case |
+| `delete_payee(handle)` | keeps payees until deleted | called after every case, pass or fail, so a run leaves nothing behind. A cleanup that fails is reported and fails the run |
+
+- **What happened after acceptance.** If your `ActualOutcome` also reports `outcome` (`COMPLETED`, `RETURNED`,
+  `REJECTED_DOWNSTREAM` ...), `statuses` (the ISO status codes the payer saw) or `reason_code`, they are compared
+  with the case's `lifecycle` block. What you do not report is not compared.
+- **Returns and recalls need a far end.** `examples/mock_clearing.py` is an executor with `poll` and `recall`
+  backed by `testdatagen.mockclearing.MockClearing`, which replays `mock_plan.json` by UETR: a payment whose
+  remittance text carries `SIM-RETURN-AC04` gets a pacs.004 with AC04, and so on. Put the same class behind your
+  own platform's outbound connector to drive those cases. Try it with
+  `testdatagen run --executor examples/mock_clearing.py:execute --adapter config/adapters/example_payment_api.yaml --country GB --tier standard --poll-interval 0`.
+- **Payee first.** `examples/two_step_platform.py` with `config/adapters/example_two_step_payment_api.yaml`
+  shows the create, pay, delete flow.
+- **Cases that expect a warning.** Close name matches and possible screening hits expect `WARNING`. If your system
+  has no such answer, say what it does instead: `--warn-means accepted`, `rejected` or `any` (or `warn_means:` in
+  the adapter). The default, `warning`, fails those cases on a system that cannot warn, which is the honest result
+  until you decide.
+- **Safety.** Before running, the runner says how many cases carry identifiers that could belong to a real
+  customer. `--strict-safe-mode` fails closed: it runs only the cases built from reserved test ranges and lists
+  the rest as skipped. See [Safe mode](#safe-mode).
+
+### Failures that are the data's fault
+
+Banks for 139 countries come from a 2019 snapshot, and branch-level codes are generated (caveat 1). A system that
+checks a live bank directory will refuse some valid cases for that reason alone. The runner labels those so they
+do not hide among real defects:
+
+    Pakistan - Wire: 6/82 passed - 76 failed (53 genuine, 23 likely ref-data)
+        PAY-CA-PK-wire-AMOUNT_CURRENCY_MISSING: rejected, but with ERR_UNKNOWN_BIC instead of AM11: ...
+        likely reference data: 23 x stale_bic_2019 (high confidence), BIC HABBPKKA, SONEPKKA - these banks come from a 2019 snapshot ...
+
+A suspect is still a failure: it counts against the score and the exit code. Only a valid case that was rejected
+can be one, and only when the error fits: bank not found (RC01, RC04) on a snapshot or invented bank, or an
+invalid bank code (RC08) on a generated branch code. Your own error codes are recognised through the adapter's
+`error_map`. The scorecard JSON carries `failed_genuine` and `failed_refdata_suspect` (overall and per corridor),
+a `triage_hint` on each suspect, and `refdata_suspects` with the BICs by country. `--suspect-bics-out file.json`
+writes a `bic_overrides.json` template listing the BICs to replace.
+
+### Gating a release
+
+    testdatagen run ... --scorecard baseline.json          # on the release you trust
+    testdatagen run ... --scorecard current.json           # on the candidate
+    testdatagen scorecard-diff baseline.json current.json
+
+It exits 1 when a case that passed in the baseline fails now, and lists regressions, fixes and failures that
+changed their reason. Known failures that still fail do not block, so you can gate on "no worse" before you
+reach "all green". `--strict` also blocks on new failing cases and on baseline cases that were not run.
+
+## Comparing two data sets
+
+Change a policy rule, a corridor or the reference data, generate again, and see what that did to your suite:
+
+    testdatagen --out output_new
+    testdatagen diff output output_new
+
+It reports cases added and removed, lists every case that now expects a different answer (`was reject AC01 at
+business_validation, now accept`), and counts cases whose data changed under the same expectation. `--exit-code`
+exits 1 when cases were added, removed or expect a different answer; `--json` writes the full comparison.
 
 ## Tiers
 
@@ -122,14 +226,53 @@ stand-in you can run to see it work.
 Each record carries the lowest tier it belongs to. The priority list is a starting point for a Canadian sender;
 replace it with your own top corridors.
 
+## Command reference
+
+| Command | What it does |
+|---|---|
+| `testdatagen` | Generate the data set into `output/` |
+| `testdatagen run` | Run cases against a system and print a scorecard |
+| `testdatagen scorecard-diff A B` | Compare two scorecards; exit 1 on regressions |
+| `testdatagen diff OLD NEW` | Compare two generated data sets |
+| `testdatagen explain ID` | Print one case in plain language |
+| `testdatagen pack NAME` | Write the cases for a job (`--list` shows them) |
+| `testdatagen export` | Write payloads, a Postman collection and a manual-test CSV through an adapter |
+| `testdatagen adapter check FILE` | Try an adapter against the cases |
+| `testdatagen materialize` | Re-stamp dates and identifiers for a live run |
+| `testdatagen policy export / import / status` | Get the platform rules reviewed and signed off |
+| `testdatagen init` | Copy the default `config/` into this directory so you can edit it |
+
+Every command takes `--help`. Generating:
+
+    testdatagen                               # full set, written to output/ (a few minutes)
+    testdatagen --tier smoke                  # a few hundred cases for every pull request
+    testdatagen --tier standard --rail wire --country IN --country PH
+    testdatagen --tier smoke --xml pain.001 --xml pacs.008     # also write XML messages
+    testdatagen --safe-mode                   # reserved test ranges where they exist
+    testdatagen materialize --in output --out runs/today       # fresh dates and IDs for a live run
+    pytest -q                                 # from a checkout: self-checks on the generated data
+
+`run`, `explain` and `adapter check` read `output/` when it exists and build the cases in memory when it does
+not, so generating first is an optimisation, not a requirement.
+
+The same `--seed` reproduces the same data, byte for byte, on every supported Python version (checked on 3.10
+and 3.13; CI runs 3.10 and 3.12 against a recorded digest). Values in one block (a country, rail and axis) depend
+only on the seed and that block, so adding or reordering cases elsewhere does not change them. `--digest` prints
+a SHA-256 of the output for comparing runs and machines.
+
+**Your own configuration.** Files in `./config`, `./reference` and `./directory` of the directory you run from
+take precedence over the defaults installed with the package. `testdatagen init` copies the defaults there;
+edit `config/policy.yaml`, `config/corridors.yaml` and `config/origins.yaml`, and keep them in your own repository.
+
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `testdatagen/` | The package: case generation (`cases/`, `payments`, `crossboundary`, `lifecycle`, `screening`), rules and policy (`rules`, `policy`, `reasons`), the plain-language layer (`describe`, `explain`, `explorer`), and tools (`materialize`, `adapter`, `export`, `packs`, `policyreview`, `runner`) |
+| `testdatagen/` | The package: case generation (`cases/`, `payments`, `crossboundary`, `lifecycle`, `screening`), rules and policy (`rules`, `policy`, `reasons`), the plain-language layer (`describe`, `explain`, `explorer`), and tools (`materialize`, `adapter`, `export`, `packs`, `policyreview`, `runner`, `diffs`, `scorediff`, `mockclearing`, `demo`, `init`) |
 | `docs/PAYMENTS_101.md` | Primer for testers new to payments |
 | `config/adapters/` | Example payload adapters for your own API |
-| `examples/` | A stand-in platform for trying the runner |
+| `examples/` | Executors to copy: a one-call platform, one that clears asynchronously behind a mock clearing, and one that creates the payee first |
+| `pyproject.toml` | Packaging: `pip install .` gives the `testdatagen` command |
 | `config/tiers.json` | Priority destinations for the standard tier |
 | `config/policy.yaml` | Platform policy: decisions and reason codes for everything standards do not decide |
 | `config/corridors.yaml` | What each rail supports (currencies, sender and beneficiary types, amount tiers), where a rail is unavailable, and pairwise or full coverage |
@@ -179,7 +322,10 @@ named provider and alias schemes.
 - `confidence`: `high`, `medium` or `generic` (see below)
 - `policy`: for policy-dependent cases, the rule that decided the outcome and whether you have confirmed it
 - `collision_safe`: true when the identifying value comes from a range reserved for testing
-- `notes`, plus `bank_reference` / `card_network` / `wallet_provider` / `name_match` where relevant
+- `bank_reference`: on bank cases and the payments built from them, where the bank came from: `tier` (`directory`, `verified`,
+  `auto_selected`, `synthetic`), `source`, `snapshot_year` (2019 for auto-selected banks), `bic`,
+  `branch_code_synthetic` and a one-line `description`. In the CSV these are `bank_reference.tier` and so on
+- `notes`, plus `card_network` / `wallet_provider` / `name_match` where relevant
 - `beneficiary`: `Cdtr`, `CdtrAcct`, `CdtrAgt` blocks using pain.001 / pacs.008 element names
 
 ## Archetypes
@@ -345,13 +491,17 @@ says which is which.
 `skipped.csv`. Because no reserved range exists for bank accounts, that removes the wire and bank-account cases
 entirely, so it suits card and wallet simulators, not a general run.
 
+`testdatagen run --strict-safe-mode` applies the same rule at run time: cases that are not `collision_safe` are
+skipped and listed, whatever the data set was generated with. Without it, `run` warns how many such cases it is
+about to send.
+
 ## Running against a live system
 
 The generated data is frozen on purpose: a fixed "today" and fixed identifiers, so it can be version-controlled
 and compared. A live payment engine needs current dates and identifiers it has not seen before, or valid cases
 fail as past-dated or duplicate. `materialize` rewrites both for each run:
 
-    python3 -m testdatagen materialize --in output --out runs/today --xml pain.001
+    testdatagen materialize --in output --out runs/today --xml pain.001
 
 - **Dates.** Each payment case carries an `execution_date_rule` (`today+1bd`, `today-10d`, `today+400d` ...). The
   date is recomputed from the real date, skipping weekends and the public holidays of the origin and of the
@@ -411,9 +561,9 @@ many rules are unconfirmed.
 
 The people who own these decisions (product, compliance, risk) should not have to edit YAML:
 
-    python3 -m testdatagen policy export --unconfirmed --out policy_review.csv
-    python3 -m testdatagen policy import policy_review.csv
-    python3 -m testdatagen policy status
+    testdatagen policy export --unconfirmed --out policy_review.csv
+    testdatagen policy import policy_review.csv
+    testdatagen policy status
 
 `export` writes one row per rule as a plain question ("When this happens: ... The test data currently expects:
 reject with AG03. Is that what the platform does?"), with the number of cases it affects. The reviewer fills in
@@ -492,7 +642,7 @@ provider, and card account-name inquiry.
 ## Caveats
 
 1. **Bank reference data.** Positive cases name a real bank with its real BIC wherever one is available.
-   `bank_reference` on each record says which tier it came from:
+   `bank_reference.tier` on each record says which tier it came from:
    - *verified* (90 countries): the IBAN bank registry shipped with `schwifty`, or the hand-curated list of major
      banks in `build_reference.py`. For the US, Canada, India, Japan, Hong Kong, Singapore, Nigeria and Brazil
      the national bank code matches the BIC as well.
@@ -502,7 +652,9 @@ provider, and card account-name inquiry.
    - *synthetic* (13 small territories with no reference bank): format-valid BIC, no bank name.
    Account numbers are always synthetic. Branch-level codes (sort codes, BSB, transit numbers, IFSC branch part)
    are synthetic too, so a branch directory lookup will still fail. Where an IBAN or clearing code is synthetic
-   and does not belong to the named bank, `bank_reference` says so.
+   and does not belong to the named bank, `bank_reference.branch_code_synthetic` is true and the description says so.
+   When a live system refuses a valid case for one of these reasons, the runner labels the failure (see
+   [Failures that are the data's fault](#failures-that-are-the-datas-fault)).
    To use your own list, put `bic_overrides.json` (`{"KE": ["XXXXKENX"]}`) in the directory you run from.
 2. **Cards and wallets in ISO 20022.** There is no native PAN element; PAN is carried in `CdtrAcct/Id/Othr` with
    proprietary scheme `PAN`. Wallets and aliases use `CdtrAcct/Prxy`. Remap if your schema differs.

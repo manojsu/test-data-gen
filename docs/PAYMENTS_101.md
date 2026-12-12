@@ -110,7 +110,7 @@ Every case has three fields written for people:
 2. **`mutation`**: the one field that was changed from a valid case, with its valid value and its value here.
 3. **`how_to_verify`**: what to check in the system under test.
 
-`python3 -m testdatagen explain <test id>` prints any case this way, and `output/explorer.html` does the same in
+`testdatagen explain <test id>` prints any case this way, and `output/explorer.html` does the same in
 a browser.
 
 ## 7. Two real cases, side by side
@@ -180,5 +180,5 @@ of the cases in this repo is built that way.
 ## Where to go next
 
 - Browse cases: open `output/explorer.html`.
-- Get the cases for a job: `python3 -m testdatagen pack --list`.
+- Get the cases for a job: `testdatagen pack --list`.
 - Map them to your API: see "Using the cases with your own API" in the [README](../README.md).

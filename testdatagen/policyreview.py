@@ -1,14 +1,14 @@
 """
 Policy review round-trip: get platform decisions signed off by the people who own them, without YAML or git.
 
-    python3 -m testdatagen policy export --unconfirmed --out policy_review.csv
+    testdatagen policy export --unconfirmed --out policy_review.csv
         One row per rule, as a plain-language question with the current default and an example case.
         Product, compliance or risk fill in Decision, Owner and (optionally) Source and Review by.
 
-    python3 -m testdatagen policy import policy_review.csv
+    testdatagen policy import policy_review.csv
         Writes the decisions into config/policy.yaml, marks those rules confirmed and records who decided.
 
-    python3 -m testdatagen policy status
+    testdatagen policy status
         Counts confirmed and unconfirmed rules and lists governance problems.
 """
 import argparse, csv, datetime, os, re
@@ -121,7 +121,7 @@ def main(argv=None):
         from .core import PAYMENTS
         pol = policy.load(args.file); cases = build.build(20261211) + PAYMENTS
         rows = export_rows(pol, cases, args.unconfirmed); write_csv(args.out, rows)
-        print(f"{len(rows)} rules written to {args.out}. Fill in Decision (approve, reject, accept or warn) and Owner, then:  python3 -m testdatagen policy import {args.out}")
+        print(f"{len(rows)} rules written to {args.out}. Fill in Decision (approve, reject, accept or warn) and Owner, then:  testdatagen policy import {args.out}")
         return 0
     if args.cmd == "import":
         with open(args.sheet, newline="", encoding="utf-8-sig") as f: rows = list(csv.DictReader(f))

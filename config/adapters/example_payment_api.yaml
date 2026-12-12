@@ -1,7 +1,7 @@
 # Example adapter: maps the generated payment cases onto an imaginary REST API.
 # Copy this file, rename the fields on the left to your API's own, and export.
 #
-#   python3 -m testdatagen export --adapter config/adapters/example_payment_api.yaml --in output --out export
+#   testdatagen export --adapter config/adapters/example_payment_api.yaml --in output --out export
 #
 # Left side: a field in YOUR payload (dots make nested objects).
 # Right side: where the value comes from. "A | B" means use A, or B when A is absent.

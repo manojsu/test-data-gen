@@ -1,4 +1,0 @@
-{
-  "_comment": "Destinations whose cases are all included in the standard tier, most important first. A starting list for a Canadian sender; replace with your own top corridors.",
-  "priority_destinations": ["US", "IN", "CN", "PH", "GB", "MX", "FR", "DE", "HK", "PK", "AE", "BR", "NG", "JM", "VN", "LK", "BD", "IT", "PT", "AU"]
-}

@@ -35,6 +35,18 @@ Origin scope: payments originating in **Canada, in CAD and USD**. The origin is 
 | Runner with a corridor scorecard | Done |
 | Payments primer for testers | Done |
 
+## Third round: an installable tool
+
+| Item | Status |
+|---|---|
+| `pyproject.toml`, a `testdatagen` command, config that resolves when pip-installed, `init` | Done |
+| Quick start that runs before anything is generated (`run --demo`) | Done |
+| Runner: pending outcomes with polling, recalls, payee-first flows with cleanup, warning handling, fail-closed safe mode | Done |
+| Mock clearing that replays `mock_plan.json` by UETR | Done |
+| Adapter transforms (enum maps, name splitting, defaults) and `adapter check` | Done |
+| Structured bank provenance on every case; failures triaged into genuine and likely reference data | Done |
+| `diff` between data sets and `scorecard-diff` as a release gate | Done |
+
 ## What could come next
 
 - Confirm `config/policy.yaml` and `config/corridors.yaml` against a real platform, rule by rule.
@@ -45,6 +57,8 @@ Origin scope: payments originating in **Canada, in CAD and USD**. The origin is 
 - Currency settlement calendars and rail cut-off times in `materialize`.
 - Local purpose-code lists and regulatory reporting fields for the destinations that require them.
 - Batch files with several payments, and fee fields.
+- Publishing to PyPI, so `pip install testdatagen` works without the repository URL.
+- Webhook delivery of status messages in the mock clearing (today it is polled).
 
 Known limits: most branch-level bank codes are synthetic, 139 countries use bank names
 from a 2019 snapshot, the policy file ships with defaults that still need confirming against a real platform, and

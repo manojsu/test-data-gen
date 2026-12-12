@@ -13,7 +13,7 @@ This step rewrites, per run:
 
 Public holidays are not the same as currency settlement calendars, and rail cut-off times are not modelled.
 
-    python3 -m testdatagen materialize --in output --out runs/today
+    testdatagen materialize --in output --out runs/today
 """
 import argparse, copy, datetime, hashlib, json, os, re, uuid
 

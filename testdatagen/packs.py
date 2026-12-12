@@ -1,10 +1,10 @@
 """
 Packs: the cases for a job, without having to know tiers, axes or archetypes.
 
-    python3 -m testdatagen pack --list
-    python3 -m testdatagen pack new-corridor --country PH
-    python3 -m testdatagen pack ui-payee-form --country BR
-    python3 -m testdatagen pack regression-fast
+    testdatagen pack --list
+    testdatagen pack new-corridor --country PH
+    testdatagen pack ui-payee-form --country BR
+    testdatagen pack regression-fast
 """
 import argparse, collections, csv, json, os
 from . import describe, tiers
@@ -97,7 +97,7 @@ def main(argv=None):
         for k, v in PACKS.items(): print(f"{k}\n    {v}")
         return 0
     if args.name != "regression-fast" and not args.country:
-        print(f"{args.name} needs --country, e.g.  python3 -m testdatagen pack {args.name} --country PH"); return 2
+        print(f"{args.name} needs --country, e.g.  testdatagen pack {args.name} --country PH"); return 2
     from . import build
     from .core import PAYMENTS
     records = build.build(args.seed); b, p = select(args.name, records, PAYMENTS, args.country, args.rail)
