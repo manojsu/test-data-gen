@@ -8,3 +8,8 @@ __pycache__/
 .DS_Store
 # Your own bank directory extract (usually licensed): never commit
 directory/*.csv
+# Generated packs, exports and materialized runs
+packs/
+export/
+run/
+runs/

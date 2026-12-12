@@ -38,6 +38,19 @@ Every case carries three plain-language fields, so nobody has to decode element 
 
     python3 -m testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO
 
+## Packs: the cases for a job
+
+You should not need to know tiers, axes or archetypes to get the right cases. A pack is named after the job:
+
+    python3 -m testdatagen pack --list
+    python3 -m testdatagen pack new-corridor --country PH      # everything to sign off one destination
+    python3 -m testdatagen pack ui-payee-form --country BR     # beneficiary cases as plain form fields
+    python3 -m testdatagen pack regression-fast                # the quick gate for every pull request
+
+`new-corridor` writes the data, an explorer page and `checklist.md`: what is covered per rail and area, and the
+platform decisions those cases rest on that nobody has confirmed yet. `ui-payee-form` writes one row per case
+with human column names (Beneficiary name, IBAN, Bank BIC ...), for manual entry or UI automation.
+
 ## Browsing the cases
 
 Every run writes `output/explorer.html`: one self-contained page, no server and nothing to install. Double-click

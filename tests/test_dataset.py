@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import adapter as adp, build, describe, explain, explorer, export as exp, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
+from testdatagen import adapter as adp, build, describe, explain, explorer, export as exp, instruction, packs, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -535,3 +535,18 @@ def test_explorer_is_one_self_contained_page(records, payments):
     big = explorer.build(records, payments)                                                    # too many to embed: falls back to smoke + standard
     n = len(json.loads(big.split('<script id="data" type="application/json">', 1)[1].split("</script>", 1)[0].replace("<\\/", "</")))
     assert n == len(tiers.select(records, "standard")) + len(tiers.select(payments, "standard"))
+
+def test_packs(records, payments, tmp_path):
+    b, p = packs.select("new-corridor", records, payments, "ph")
+    assert b and p and {r["destination_country"] for r in b + p} == {"PH"}
+    assert {r["rail"] for r in p} == {"wire", "bank_account", "card", "wallet"}
+    sheet = packs.checklist("new-corridor", "Philippines", b, p)
+    assert "Sign-off checklist: Philippines" in sheet and "Platform decisions to confirm first" in sheet and "| Wire | Account and bank details |" in sheet
+    fb, fp = packs.select("ui-payee-form", records, payments, "BR")
+    assert fb and fp == []
+    rows, cols = packs.form_rows(fb)
+    assert "Beneficiary name" in cols and "Personal ID number" in cols and all(r["What it tests"] and r["Expected"] for r in rows)
+    done = packs.write("ui-payee-form", str(tmp_path / "ui"), fb[:40], [], "Brazil")
+    assert "payee_form_cases.csv" in done and (tmp_path / "ui" / "explorer.html").exists()
+    sb, sp = packs.select("regression-fast", records, payments)
+    assert {r["tier"] for r in sb + sp} == {"smoke"}
