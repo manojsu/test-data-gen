@@ -22,6 +22,14 @@ from stdnum.ar import cbu as ar_cbu
 from stdnum.br import cpf as br_cpf
 from stdnum.nz import bankaccount as nz_acct
 from stdnum.us import rtn as us_rtn
+from stdnum import lei as std_lei
+from stdnum.br import cnpj as br_cnpj
+from stdnum.ar import cuit as ar_cuit
+from stdnum.cl import rut as cl_rut
+from stdnum.co import nit as co_nit
+from stdnum.pe import ruc as pe_ruc
+from stdnum.mx import rfc as mx_rfc
+from stdnum.in_ import pan as in_pan
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", default="output")
@@ -55,6 +63,9 @@ B_CBPR = "CBPR+ usage guideline"
 B_CARD = "Card network rule (ISO/IEC 7812)"
 B_PHONE = "E.164 / national numbering plan"
 B_PLAT = "Platform policy - verify"
+B_EXT = "ISO 20022 external code list"
+B_LEI = "ISO 17442 (LEI)"
+P_ID = ("Cdtr", "Id")
 
 P_NM = ("Cdtr", "Nm"); P_ADR = ("Cdtr", "PstlAdr")
 P_IBAN = ("CdtrAcct", "Id", "IBAN"); P_OTHR = ("CdtrAcct", "Id", "Othr"); P_ACCT = P_OTHR + ("Id",)
@@ -156,7 +167,11 @@ def party(cc, name, kind="person"):
     pc = postcode(cc)
     if pc: adr["PstCd"] = pc
     adr["TwnNm"] = town; adr["Ctry"] = cc
-    return {"Nm": nm, "PstlAdr": adr}
+    p = {"Nm": nm, "PstlAdr": adr}
+    if cc in TAXID and TAXID[cc]["default"]:
+        t = TAXID[cc]["business" if kind == "company" else "person"]
+        p["Id"] = {"OrgId" if kind == "company" else "PrvtId": {"Othr": {"Id": t["gen"](), "SchmeNm": {"Cd": t["code"]}}}}
+    return p
 
 # ----------------------------------------------------------------- BIC / IBAN
 try:
@@ -204,6 +219,118 @@ def gen_iban(cc):
             return s, bic, pc, bname
     b = bban_from_spec(spec)
     return pc + iban_check(pc, b) + b, None, pc, None
+
+# ----------------------------------------------------------------- beneficiary identifiers (individual vs business)
+def _until(make, ok):
+    for _ in range(100000):
+        v = make()
+        if ok(v): return v
+    raise RuntimeError("id generator")
+def cnpj_gen():
+    def make():
+        b = digits(8) + "0001"
+        for w in ([5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]):
+            r = sum(int(x) * y for x, y in zip(b, w)) % 11
+            b += "0" if r < 2 else str(11 - r)
+        return b
+    return _until(make, br_cnpj.is_valid)
+def cuit_gen(prefixes):
+    def make():
+        b = R.choice(prefixes) + digits(8)
+        c = 11 - sum(int(x) * y for x, y in zip(b, [5, 4, 3, 2, 7, 6, 5, 4, 3, 2])) % 11
+        return b + str(0 if c == 11 else c)
+    return _until(make, lambda v: len(v) == 11 and ar_cuit.is_valid(v))
+def rut_gen(lo, hi):
+    n = str(R.randint(lo, hi)); return n + "-" + cl_rut.calc_check_digit(n)
+def nit_gen():
+    n = R.choice("89") + digits(8); return n + co_nit.calc_check_digit(n)
+def ruc_gen():
+    return _until(lambda: "20" + digits(9), pe_ruc.is_valid)
+def rfc_gen(n):
+    alnum = string.ascii_uppercase + string.digits
+    make = lambda: letters(n) + f"{R.randint(50, 99):02d}{R.randint(1, 12):02d}{R.randint(1, 28):02d}" + "".join(R.choice(alnum) for _ in range(3))
+    return _until(make, lambda v: mx_rfc.is_valid(v))
+def in_pan_gen(ch):
+    return _until(lambda: letters(3) + ch + letters(1) + digits(4) + letters(1), in_pan.is_valid)
+def lei_gen():
+    def make():
+        b = digits(4) + "00" + "".join(R.choice(string.ascii_uppercase + string.digits) for _ in range(12))
+        return b + f"{98 - int(''.join(str(int(c, 36)) for c in b + '00')) % 97:02d}"
+    return _until(make, std_lei.is_valid)
+def T(label, code, gen, valid=None): return {"label": label, "code": code, "gen": gen, "valid": valid}
+# default=True: the identifier is attached to every positive beneficiary for that country.
+# distinct=True: the personal and business identifiers can be told apart by their structure.
+TAXID = {
+ "BR": {"default": True, "distinct": True, "person": T("CPF", "TXID", lambda: cpf_gen(), br_cpf.is_valid), "business": T("CNPJ", "TXID", cnpj_gen, br_cnpj.is_valid)},
+ "AR": {"default": True, "distinct": True, "person": T("CUIL", "TXID", lambda: cuit_gen(["20", "27"]), ar_cuit.is_valid), "business": T("CUIT", "TXID", lambda: cuit_gen(["30", "33"]), ar_cuit.is_valid)},
+ "CL": {"default": True, "distinct": False, "person": T("RUT", "TXID", lambda: rut_gen(5000000, 25000000), cl_rut.is_valid), "business": T("RUT", "TXID", lambda: rut_gen(76000000, 99000000), cl_rut.is_valid)},
+ "CO": {"default": True, "distinct": True, "person": T("CEDULA", "NIDN", lambda: nzdigits(R.randint(8, 10))), "business": T("NIT", "TXID", nit_gen, co_nit.is_valid)},
+ "PE": {"default": True, "distinct": True, "person": T("DNI", "NIDN", lambda: digits(8)), "business": T("RUC", "TXID", ruc_gen, pe_ruc.is_valid)},
+ "MX": {"default": True, "distinct": True, "person": T("RFC", "TXID", lambda: rfc_gen(4)), "business": T("RFC", "TXID", lambda: rfc_gen(3))},
+ "IN": {"default": False, "distinct": True, "person": T("PAN", "TXID", lambda: in_pan_gen("P")), "business": T("PAN", "TXID", lambda: in_pan_gen("C"))},
+}
+DISTINCT_WHY = {"BR": "CPF has 11 digits (person), CNPJ has 14 (business)", "AR": "prefix 20/23/24/27 is a person, 30/33/34 a company",
+ "CO": "a cedula is a personal ID, businesses use a NIT with check digit", "PE": "DNI has 8 digits (person), a company RUC has 11 and starts with 20",
+ "MX": "RFC has 13 characters for a person, 12 for a company", "IN": "fourth PAN character is P for a person, C for a company"}
+
+def type_cases(cc, cname, ind, co, conf):
+    """Individual vs business identification cases, on the wire rail."""
+    rail = "wire"; town = cinfo(cc, cname)[0]
+    birth = {"BirthDt": f"{R.randint(1950, 2004)}-{R.randint(1, 12):02d}-{R.randint(1, 28):02d}", "CityOfBirth": town, "CtryOfBirth": cc}
+    def with_block(base, block, first):
+        b = copy.deepcopy(base); cur = b["Cdtr"].get("Id", {}).get(block, {})
+        b["Cdtr"]["Id"] = {block: {**first, **cur}}; return b
+    i1 = with_block(ind, "PrvtId", {"DtAndPlcOfBirth": birth})
+    rec(cc, cname, rail, "VALID_INDIVIDUAL_WITH_BIRTH_DETAILS", i1, conf, btype="individual")
+    lei = lei_gen()
+    c1 = with_block(co, "OrgId", {"LEI": lei})
+    rec(cc, cname, rail, "VALID_BUSINESS_WITH_LEI", c1, conf, btype="business", notes="Synthetic LEI with valid check digits; not registered with GLEIF.")
+    if not (cc in TAXID and TAXID[cc]["default"]):
+        i2 = copy.deepcopy(ind); i2["Cdtr"]["Id"] = {"PrvtId": {"Othr": {"Id": letters(2) + digits(7), "SchmeNm": {"Cd": "CCPT"}, "Issr": cc}}}
+        rec(cc, cname, rail, "VALID_INDIVIDUAL_WITH_PASSPORT", i2, conf, btype="individual")
+        c2 = copy.deepcopy(co); c2["Cdtr"]["Id"] = {"OrgId": {"Othr": {"Id": nzdigits(8), "SchmeNm": {"Cd": "COID"}}}}
+        rec(cc, cname, rail, "VALID_BUSINESS_WITH_REGISTRATION_NUMBER", c2, conf, btype="business")
+    NI = lambda sc, path, v, why, basis, notes="": neg(cc, cname, rail, i1, conf, sc, path, v, why, basis, notes, btype="individual")
+    NB = lambda sc, path, v, why, basis, notes="": neg(cc, cname, rail, c1, conf, sc, path, v, why, basis, notes, btype="business")
+    PB = P_ID + ("PrvtId", "DtAndPlcOfBirth")
+    NI("BIRTH_DATE_NOT_ISO_FORMAT", PB + ("BirthDt",), "31/12/1985", "Birth date must be an ISO date (YYYY-MM-DD)", B_SCHEMA)
+    NI("BIRTH_DATE_IN_FUTURE", PB + ("BirthDt",), "2031-01-01", "Birth date is in the future", B_PLAT)
+    NI("BIRTH_CITY_MISSING", PB + ("CityOfBirth",), DEL, "City of birth is mandatory when birth details are supplied", B_SCHEMA)
+    NI("BIRTH_COUNTRY_INVALID", PB + ("CtryOfBirth",), "ZZ", "Country of birth is not an ISO 3166-1 alpha-2 code", B_SCHEMA)
+    NI("PERSON_ID_SCHEME_CODE_INVALID", P_ID + ("PrvtId", "Othr"), {"Id": letters(2) + digits(7), "SchmeNm": {"Cd": "ABCD"}},
+       "Identification scheme code ABCD is not in the ISO external person identification code list", B_EXT)
+    NI("BOTH_ORG_AND_PRIVATE_ID", P_ID + ("OrgId",), {"LEI": lei}, "Party identification is a choice: organisation or private, not both", B_SCHEMA)
+    NI("ORGANISATION_ID_ON_INDIVIDUAL", P_ID, {"OrgId": {"LEI": lei}}, "Beneficiary is an individual but carries an organisation identifier (LEI)", B_PLAT)
+    PL = P_ID + ("OrgId", "LEI")
+    NB("LEI_CHECK_DIGITS_INVALID", PL, lei[:-2] + f"{(int(lei[-2:]) + 1) % 100:02d}", "LEI fails the ISO 17442 mod 97-10 check", B_LEI)
+    NB("LEI_INVALID_LENGTH", PL, lei[:-1], "LEI must be 20 characters; 19 supplied", B_SCHEMA)
+    NB("LEI_LOWERCASE", PL, lei.lower() if lei.lower() != lei else "abcd" + lei[4:], "LEI must be upper-case letters and digits", B_SCHEMA)
+    NB("ORG_ID_SCHEME_CODE_INVALID", P_ID + ("OrgId", "Othr"), {"Id": nzdigits(8), "SchmeNm": {"Cd": "ABCD"}},
+       "Identification scheme code ABCD is not in the ISO external organisation identification code list", B_EXT)
+    NB("BIRTH_DETAILS_ON_BUSINESS", P_ID, {"PrvtId": {"DtAndPlcOfBirth": birth}}, "Beneficiary is a business but carries private (person) identification", B_PLAT)
+    NB("BUSINESS_NAME_MISSING", P_NM, DEL, "Legal name of the business is missing", B_CBPR)
+    if cc not in TAXID: return
+    spec = TAXID[cc]
+    for kind, block, base, btype in (("person", "PrvtId", ind, "individual"), ("business", "OrgId", co, "business")):
+        t = spec[kind]; path = P_ID + (block, "Othr"); tag = btype.upper(); val = t["gen"]()
+        okb = copy.deepcopy(base); setp(okb, path, {"Id": val, "SchmeNm": {"Cd": t["code"]}})
+        if not spec["default"]:
+            rec(cc, cname, rail, f"VALID_{tag}_WITH_{t['label']}", okb, conf, btype=btype, notes=f"{t['label']} is optional for most inbound payments; included to exercise the type rule.")
+        N = lambda sc, v, why, basis, p=path + ("Id",): neg(cc, cname, rail, okb, conf, sc, p, v, why, basis, btype=btype)
+        if t["valid"]:
+            bad = next(x for x in (val[:-1] + d for d in "0123456789K") if x != val and not t["valid"](x))
+            N(f"{t['label']}_CHECK_DIGIT_INVALID_{tag}", bad, f"{t['label']} check digit is wrong", B_SCHEME)
+        N(f"{t['label']}_WRONG_LENGTH_{tag}", val[:-2], f"{t['label']} is too short for a {btype} identifier in {cc}", B_SCHEME)
+        if spec["default"]:
+            N(f"TAX_ID_MISSING_{tag}", DEL, f"{t['label']} is normally required for a {btype} beneficiary in {cc}", B_PLAT, p=P_ID)
+    if spec["distinct"]:
+        pv, bv = spec["person"], spec["business"]
+        b = copy.deepcopy(co); setp(b, P_ID, {"OrgId": {"Othr": {"Id": pv["gen"](), "SchmeNm": {"Cd": pv["code"]}}}})
+        rec(cc, cname, rail, "PERSONAL_ID_ON_BUSINESS", b, conf, "FAIL", f"Business beneficiary carries a personal {pv['label']}: {DISTINCT_WHY[cc]}",
+            xp(P_ID + ("OrgId", "Othr", "Id")), B_SCHEME, btype="business")
+        b = copy.deepcopy(ind); setp(b, P_ID, {"PrvtId": {"Othr": {"Id": bv["gen"](), "SchmeNm": {"Cd": bv["code"]}}}})
+        rec(cc, cname, rail, "BUSINESS_ID_ON_INDIVIDUAL", b, conf, "FAIL", f"Individual beneficiary carries a business {bv['label']}: {DISTINCT_WHY[cc]}",
+            xp(P_ID + ("PrvtId", "Othr", "Id")), B_SCHEME, btype="individual")
 
 # ----------------------------------------------------------------- local schemes
 def us_rtn_gen():
@@ -313,21 +440,20 @@ def loc_NG():
         ("NUBAN_CHECK_DIGIT_INVALID", P_ACCT, bump(n), "NUBAN check digit does not match the bank code and serial number", B_SCHEME)])
 def loc_PE(): return L(None, None, digits(20), 20, 20, "medium", scheme=("Prtry", "CCI"))
 def loc_BR():
-    cpf = cpf_gen(); k, b, n = real(BR_REAL)
+    k, b, n = real(BR_REAL)
     return L(("Prtry", "BR_BANK_BRANCH"), k + digits(4), acct_n(6, 12), 5, 13, "medium", bic=b, bname=n,
-             src="real bank: bank code and BIC match; branch synthetic", pid=("TXID", cpf), negs=[
-        ("CPF_CHECK_DIGITS_INVALID", ("Cdtr", "Id", "PrvtId", "Othr", "Id"), bump(cpf), "CPF tax ID check digits are wrong", B_SCHEME),
-        ("CPF_MISSING", ("Cdtr", "Id"), DEL, "Beneficiary tax ID (CPF/CNPJ) is required for Brazil", B_PLAT)])
+             src="real bank: bank code and BIC match; branch synthetic")
 LOCAL = {k[4:]: v for k, v in globals().items() if k.startswith("loc_")}
 
 # ----------------------------------------------------------------- record factory
 RECORDS = []; SEQ = collections.Counter(); COVER = {}
-def rec(cc, cname, rail, scenario, benef, conf, expected="PASS", reason="", field="", basis="", notes="", extra=None):
+def rec(cc, cname, rail, scenario, benef, conf, expected="PASS", reason="", field="", basis="", notes="", extra=None, btype=None):
     SEQ[(cc, rail)] += 1
     if cc in RESTRICTED and expected == "PASS":
         notes = (notes + " " if notes else "") + "Format-valid, but this destination is commonly blocked by sanctions policy; verify expected result against your compliance rules."
     r = {"test_id": f"{cc}-{rail}-{SEQ[(cc, rail)]:03d}", "destination_country": cc, "country_name": cname,
-         "currency": CCY[cc], "rail": rail, "scenario": scenario, "expected_result": expected,
+         "currency": CCY[cc], "rail": rail, "beneficiary_type": btype or ("business" if "COMPANY" in scenario else "individual"),
+         "scenario": scenario, "expected_result": expected,
          "failure_reason": reason, "failed_field": field, "rule_basis": basis, "confidence": conf, "notes": notes}
     if extra: r.update(extra)
     r["beneficiary"] = benef
@@ -335,9 +461,9 @@ def rec(cc, cname, rail, scenario, benef, conf, expected="PASS", reason="", fiel
     c = COVER.setdefault((cc, cname, rail), {"confidence": conf, "PASS": 0, "FAIL": 0, "scheme": ""})
     c[expected] += 1
     return r
-def neg(cc, cname, rail, base, conf, scenario, path, val, reason, basis, notes="", extra=None, field=None):
+def neg(cc, cname, rail, base, conf, scenario, path, val, reason, basis, notes="", extra=None, field=None, btype=None):
     b = copy.deepcopy(base); setp(b, path, val)
-    rec(cc, cname, rail, scenario, b, conf, "FAIL", reason, field or xp(path), basis, notes, extra)
+    rec(cc, cname, rail, scenario, b, conf, "FAIL", reason, field or xp(path), basis, notes, extra, btype)
 
 def bic_negs(cc, cname, rail, base, conf, extra):
     bic = getp(base, P_BIC)
@@ -525,6 +651,9 @@ def card_cases(cc, cname):
         ("PAN_MISSING", ("CdtrAcct",), DEL, "Card number is missing", B_SCHEMA),
         ("CARDHOLDER_NAME_MISSING", P_NM, DEL, "Cardholder name is missing", B_PLAT)]:
         neg(cc, cname, rail, base, conf, sc, path, v, why, basis, extra=ex)
+    neg(cc, cname, rail, base, conf, "BUSINESS_BENEFICIARY_ON_CARD", ("Cdtr",), party(cc, cname, "company"),
+        "Push-to-card payouts are normally limited to personal cards; beneficiary is a business", B_PLAT,
+        "Business debit cards exist; expected result depends on your card programme.", ex, "beneficiary_type", "business")
 
 # ----------------------------------------------------------------- wallets
 WALLETS = {"KE": "M-PESA", "TZ": "M-Pesa", "UG": "MTN MoMo", "GH": "MTN MoMo", "RW": "MTN MoMo", "PH": "GCash", "BD": "bKash",
@@ -581,6 +710,9 @@ def wallet_cases(cc, cname):
     neg(cc, cname, rail, base, conf, "PROXY_TYPE_MISSING", P_PRXY + ("Tp",), DEL, "Proxy type is mandatory when a proxy is supplied", B_SCHEMA, extra=ex)
     neg(cc, cname, rail, base, conf, "PROXY_TYPE_MISMATCH", P_PRXY + ("Tp",), {"Cd": "EMAL"}, "Proxy type EMAL (email) does not match a phone-number proxy value", B_PLAT, extra=ex)
     neg(cc, cname, rail, base, conf, "WALLET_ID_MISSING", ("CdtrAcct",), DEL, "Wallet identifier is missing", B_SCHEMA, extra=ex)
+    neg(cc, cname, rail, base, conf, "BUSINESS_BENEFICIARY_ON_WALLET", ("Cdtr",), party(cc, cname, "company"),
+        "Mobile wallets are normally personal accounts; beneficiary is a business", B_PLAT,
+        "Merchant wallets exist in some markets; expected result depends on the wallet partner.", ex, "beneficiary_type", "business")
     return True
 
 # ----------------------------------------------------------------- party / address / currency (all countries)
@@ -638,8 +770,9 @@ for cc, cname in COUNTRIES:
         if cc in LOCAL and (rail == "bank_account" or not (is_iban and IBAN_PARENT.get(cc, cc) in IBAN_OFFICIAL)): local_cases(cc, cname, rail)
         elif is_iban: iban_cases(cc, cname, rail)
         else: generic_cases(cc, cname, rail)
-        if rail == "wire": wire_base = RECORDS[start]
+        if rail == "wire": wire_base, wire_co = RECORDS[start], RECORDS[start + 1]
     party_cases(cc, cname, wire_base["beneficiary"], "wire", wire_base["confidence"])
+    type_cases(cc, cname, wire_base["beneficiary"], wire_co["beneficiary"], wire_base["confidence"])
     card_cases(cc, cname)
     if not wallet_cases(cc, cname): SKIPPED.append((cc, cname, "wallet rail only: no mobile numbering data"))
 
