@@ -63,6 +63,7 @@ def alias_cases(cc, cname):
     note = f"{scheme} alias: resolves to a bank account through the national directory. Modelled on the wallet rail because it is addressed by proxy."
     ex = {"wallet_provider": scheme, "archetype": "ALIAS_PROXY"}
     for k in keys:
+        scope(cc, "alias", k["label"])
         val = k["gen"](cc, cname); bt = k["btype"]; tag = f"{code}_{k['label']}"
         base = {"Cdtr": party(cc, cname, "company" if bt == "business" else "person"),
                 "CdtrAcct": {"Id": {"Othr": {"Id": acct_id(val), "SchmeNm": {"Prtry": code}}}, "Ccy": CCY[cc],

@@ -41,8 +41,9 @@ def wallet_cases(cc, cname):
                  "CdtrAcct": {"Id": {"Othr": {"Id": code + nat, "SchmeNm": {"Prtry": "WALLET"}}}, "Ccy": CCY[cc],
                               "Prxy": {"Tp": {"Cd": "MBNO"}, "Id": f"+{code}{nat}"}}},
                 {"wallet_provider": prov or "GENERIC_MOBILE_WALLET"})
-    base, ex = build(); rec(cc, cname, rail, "VALID_MOBILE_WALLET", base, conf, notes=note, extra=ex)
-    b2, ex2 = build(); rec(cc, cname, rail, "VALID_MOBILE_WALLET_2", b2, conf, notes=note, extra=ex2)
+    scope(cc, "wallet", 1); base, ex = build(); rec(cc, cname, rail, "VALID_MOBILE_WALLET", base, conf, notes=note, extra=ex)
+    scope(cc, "wallet", 2); b2, ex2 = build(); rec(cc, cname, rail, "VALID_MOBILE_WALLET_2", b2, conf, notes=note, extra=ex2)
+    scope(cc, "wallet", "negatives")
     code = m[0]; nat = getp(base, P_PRXID)[1 + len(code):]
     oc, on = ("44", "7400123456") if code != "44" else ("91", "9876543210")
     tests = [

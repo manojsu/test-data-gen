@@ -149,19 +149,49 @@ def bban_from_spec(spec):
         n = int(n)
         out += digits(n) if t == "n" else letters(n) if t == "a" else "".join(R.choice(UP + string.digits) for _ in range(n))
     return out
+_BANKS = {}
+def _registry_banks(pc):
+    """Banks from the registry that have a BIC, in a fixed order."""
+    if pc not in _BANKS:
+        bs = [b for b in (registry.get_banks_by_country(pc) or []) if b.bic and b.bank_code]
+        _BANKS[pc] = sorted(bs, key=lambda b: (b.bank_code, str(b.bic), b.name or ""))
+    return _BANKS[pc]
+def _char_types(spec):
+    out = []
+    for n, t in re.findall(r"(\d+)!?([nace])", spec.bban_spec): out += [t] * int(n)
+    return out
+def _rand_chars(types):
+    return "".join(R.choice(string.digits) if t == "n" else R.choice(UP) if t == "a" else R.choice(UP + string.digits) for t in types)
 def gen_iban(cc):
-    """returns (iban, real_bic_or_None, iban_country, real_bank_name_or_None)"""
+    """
+    returns (iban, real_bic_or_None, iban_country, real_bank_name_or_None)
+
+    Picks a registry bank with the seeded generator, fills the remaining components at random and lets schwifty
+    compute the national check digits. Every random draw goes through R, so output does not depend on library or
+    interpreter internals.
+    """
+    from schwifty.bban import Component
     pc = IBAN_PARENT.get(cc, cc)
-    spec = registry.get_iban_spec(pc)
-    for _ in range(60):
+    spec = registry.get_iban_spec(pc); types = _char_types(spec); pos = spec.positions
+    span = lambda comp: (pos[comp].start, pos[comp].end)
+    banks = _registry_banks(pc)
+    for _ in range(300):
+        vals = {}
+        for comp in pos:
+            a, b = span(comp)
+            if b > a and comp != Component.NATIONAL_CHECKSUM_DIGITS: vals[comp.value] = _rand_chars(types[a:b])
+        bank = R.choice(banks) if banks else None
+        if bank:
+            a, b = span(Component.BANK_CODE); ba, bb = span(Component.BRANCH_CODE)
+            vals["bank_code"] = bank.bank_code[: b - a]
+            if len(bank.bank_code) >= (b - a) + (bb - ba) > (b - a): vals["branch_code"] = bank.bank_code[b - a: b - a + bb - ba]
         try:
-            i = IBAN.random(country_code=pc, random=R); s = str(i)
-            if len(set(s[4:])) < 4: raise ValueError
-            bic = str(i.bic) if i.bic else None
-            bname = (getattr(i, "bank_name", None) or None) if bic else None
+            i = IBAN.generate(pc, **{"account_code": "", "branch_code": "", **vals}); i.validate(validate_bban=True)
         except Exception:
-            b = bban_from_spec(spec); s = pc + iban_check(pc, b) + b; bic = bname = None
-        if std_iban.is_valid(s) and len(s) == spec.iban_length:
-            return s, bic, pc, bname
+            continue
+        s = str(i)
+        if len(s) == spec.iban_length and std_iban.is_valid(s) and len(set(s[4:])) >= 4:
+            bic = str(i.bic) if i.bic else None
+            return s, bic, pc, ((getattr(i, "bank_name", None) or None) if bic else None)
     b = bban_from_spec(spec)
     return pc + iban_check(pc, b) + b, None, pc, None

@@ -39,6 +39,7 @@ def iban_cases(cc, cname, rail):
     COVER_SCHEME[(cc, rail)] = f"IBAN ({pc}, {spec.iban_length} chars)" + (" + BIC" if rail == "wire" or not sepa else ", BIC optional (SEPA)")
     ARCH[(cc, rail)] = ("IBAN_SEPA" if sepa else "IBAN_NON_SEPA") if official else "IBAN_NATIONAL_ONLY"
     def build(kind, eleven=False, with_bic=True):
+        scope(cc, rail, "account", kind, eleven)
         iban, rbic, _, rname = gen_iban(cc)
         b = {"Cdtr": party(cc, cname, kind), "CdtrAcct": {"Id": {"IBAN": iban}, "Ccy": CCY[cc]}}
         src = "IBAN only, no bank block" + ("; IBAN bank code belongs to a real bank" if rbic else "")
@@ -57,6 +58,7 @@ def iban_cases(cc, cname, rail):
     b2, ex2 = build("company", with_bic=wb); rec(cc, cname, rail, "VALID_COMPANY", b2, conf, notes=note0, extra=ex2)
     if rail == "wire":
         b3, ex3 = build("person", eleven=True); rec(cc, cname, rail, "VALID_BIC11", b3, conf, notes=note0, extra=ex3)
+    scope(cc, rail, "account", "negatives")
     iban = base["CdtrAcct"]["Id"]["IBAN"]; bban = iban[4:]
     chk = f"{(int(iban[2:4]) + 1 - 2) % 97 + 2:02d}"
     N = lambda sc, v, why, basis, path=P_IBAN: neg(cc, cname, rail, base, conf, sc, path, v, why, basis, extra=ex)
@@ -90,6 +92,7 @@ def local_cases(cc, cname, rail):
     CTX["axis"] = "account_and_agent"
     f = LOCAL[cc]
     def build(kind, eleven=False):
+        scope(cc, rail, "account", kind, eleven)
         s = f()
         d = directory_member(cc, s["clr"][1]) if s["clr"] else None
         if d: s.update(mmb=d["member_id"], bic=d["bic"] or None, bname=d["name"], src="your directory extract: clearing code and bank match")
@@ -116,6 +119,7 @@ def local_cases(cc, cname, rail):
     b2, _, ex2 = build("company"); rec(cc, cname, rail, "VALID_COMPANY", b2, conf, extra=ex2)
     if rail == "wire":
         b3, _, ex3 = build("person", eleven=True); rec(cc, cname, rail, "VALID_BIC11", b3, conf, extra=ex3)
+    scope(cc, rail, "account", "negatives")
     N = lambda sc, path, v, why, basis: neg(cc, cname, rail, base, conf, sc, path, v, why, basis, extra=ex)
     for sc, path, v, why, basis in s["negs"]:
         if path == P_MMB and not s["clr"]: continue
@@ -146,6 +150,7 @@ def generic_cases(cc, cname, rail):
     COVER_SCHEME[(cc, rail)] = "BIC + free-format account"
     ARCH[(cc, rail)] = "SWIFT_GENERIC"
     def build(kind, eleven=False):
+        scope(cc, rail, "account", kind, eleven)
         bic, bname, src = pick_bank(cc, eleven)
         fi = {"BICFI": bic}
         if bname: fi["Nm"] = bname[:140]
@@ -157,6 +162,7 @@ def generic_cases(cc, cname, rail):
     b2, ex2 = build("company"); rec(cc, cname, rail, "VALID_COMPANY", b2, conf, notes=note, extra=ex2)
     if rail == "wire":
         b3, ex3 = build("person", True); rec(cc, cname, rail, "VALID_BIC11", b3, conf, notes=note, extra=ex3)
+    scope(cc, rail, "account", "negatives")
     acct_negs_generic(cc, cname, rail, base, conf, ex)
     bic_negs(cc, cname, rail, base, conf, ex)
     neg(cc, cname, rail, base, conf, "BIC_MISSING", P_BIC, DEL, "No BIC or clearing member ID: beneficiary bank cannot be identified", B_CBPR, extra=ex)

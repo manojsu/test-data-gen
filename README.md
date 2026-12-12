@@ -19,9 +19,10 @@ Every value is synthetic. See [ROADMAP.md](ROADMAP.md) for what comes next.
     python3 -m testdatagen --safe-mode        # reserved test ranges where they exist
     pytest -q                                 # self-checks on the generated data
 
-The same `--seed` reproduces the same data on the same Python version with the pinned libraries. Output
-differs between Python versions (3.10 and 3.13 give different values for some fields), so pin the interpreter
-too if you compare data sets across machines.
+The same `--seed` reproduces the same data, byte for byte, on every supported Python version (checked on 3.10
+and 3.13; CI runs 3.10 and 3.12 against a recorded digest). Values in one block (a country, rail and axis) depend
+only on the seed and that block, so adding or reordering cases elsewhere does not change them. `--digest` prints
+a SHA-256 of the output for comparing runs and machines.
 
 ## Tiers
 
@@ -69,7 +70,8 @@ exercised on every rail. Identification cases run on wire everywhere and on bank
 
 ## Record layout
 
-- `test_id`: `<country>-<rail>-<sequence>`
+- `test_id`: `<country>-<rail>-<scenario>`, e.g. `IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO`; stable when cases are added.
+  Payment cases: `PAY-<origin>-<country>-<rail>-<scenario>`, with the corridor dimensions appended for valid payments
 - `tier`: `smoke`, `standard` or `full`
 - `destination_country`, `country_name`, `currency`, `rail`
 - `archetype`: the class of rules the destination and rail fall under (see below)

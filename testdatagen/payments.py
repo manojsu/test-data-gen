@@ -94,8 +94,10 @@ def new_payment(oc, src, cc, tgt, rail, sender, btype, tier, charge="SHAR"):
 
 def prec(ctx, scenario, pay, ben, expected="PASS", reason="", field="", basis="", notes=""):
     oc, cc, rail = ctx["origin_country"], ctx["destination_country"], ctx["rail"]
-    SEQ[("PAY", oc, cc, rail)] += 1
-    r = {"test_id": f"PAY-{oc}-{cc}-{rail}-{SEQ[('PAY', oc, cc, rail)]:03d}", **ctx,
+    tid = f"PAY-{oc}-{cc}-{rail}-{scenario}"
+    if scenario in ("VALID_PAYMENT", "DOMESTIC_PAYMENT_SAME_COUNTRY"):      # one per combination of the corridor dimensions
+        tid += f"-{ctx['source_currency']}-{ctx['target_currency']}-{ctx['sender_type'][0].upper()}2{ctx['beneficiary_type'][0].upper()}-{ctx['amount_tier']}-{pay.get('ChrgBr', 'NONE')}"
+    r = {"test_id": unique_id(tid), **ctx,
          "corridor": f"{oc}-{ctx['source_currency']}>{cc}-{ctx['target_currency']}:{rail}",
          "axis": "payment", "scenario": scenario, "expected_result": expected, "failure_reason": reason, "failed_field": field,
          "rule_basis": basis, "notes": notes, "payment": pay, "beneficiary": ben}
@@ -209,17 +211,20 @@ def build(bases, archetype_of, priority):
                 if not enabled:
                     # A switched-off origin yields one refusal per priority destination on the wire rail, nothing else.
                     if rail == "wire" and cc in pri:
+                        scope("payment", oc, cc, rail, "origin-off")
                         rec_, ctx = ctx_for(cs[0]); pay = new_payment(oc, ctx["source_currency"], cc, ctx["target_currency"], rail, ctx["sender_type"], ctx["beneficiary_type"], ctx["amount_tier"])
                         r = prec(ctx, "ORIGIN_NOT_ENABLED", pay, copy.deepcopy(rec_["beneficiary"]), "FAIL", f"Origin {oc} is not enabled on the platform", "PmtInf/Dbtr/PstlAdr/Ctry", B_PLAT)
                         r["axis"] = "corridor"
                     continue
                 if cc in (cfg.get("unavailable") or {}).get(rail, []):
+                    scope("payment", oc, cc, rail, "unavailable")
                     rec_, ctx = ctx_for(cs[0]); pay = new_payment(oc, ctx["source_currency"], cc, ctx["target_currency"], rail, ctx["sender_type"], ctx["beneficiary_type"], ctx["amount_tier"])
                     r = prec(ctx, "RAIL_NOT_AVAILABLE_FOR_DESTINATION", pay, copy.deepcopy(rec_["beneficiary"]), "FAIL", f"The {rail} rail is not offered to {cc}", "rail", B_PLAT)
                     r["axis"] = "corridor"
                     continue
                 for i, c in enumerate(cs):
                     rec_, ctx = ctx_for(c)
+                    scope("payment", oc, cc, rail, *c.values())
                     pay = new_payment(oc, c["source"], cc, c["target"], rail, c["sender"], ctx["beneficiary_type"], c["tier"], c["charge"])
                     ben = copy.deepcopy(rec_["beneficiary"])
                     if cc == oc:

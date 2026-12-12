@@ -1,5 +1,5 @@
 """Shared random generator, run state, helpers and constants."""
-import collections, copy, csv, json, os, random, re, string, unicodedata, uuid
+import collections, copy, csv, hashlib, json, os, random, re, string, unicodedata, uuid
 
 import phonenumbers as pn
 import pycountry
@@ -24,8 +24,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # One seeded generator drives everything, so a given seed always reproduces the same data set.
 R = random.Random()
+STATE = {"seed": 0}
 def seed(n):
-    R.seed(n); random.seed(n)
+    STATE["seed"] = n; R.seed(n); random.seed(n)
+def scope(*key):
+    """
+    Re-seed the generator from the run seed and a stable key (country, rail, block ...), so the values in one
+    block depend only on that key. Adding or reordering cases elsewhere then leaves this block unchanged.
+    """
+    h = hashlib.sha256((str(STATE["seed"]) + ":" + ":".join(map(str, key))).encode()).hexdigest()
+    R.seed(int(h[:16], 16)); random.seed(int(h[16:32], 16))
+def unique_id(base):
+    """Stable test ID from its parts; a repeat gets -2, -3 ..."""
+    SEQ[base] += 1
+    return base if SEQ[base] == 1 else f"{base}-{SEQ[base]}"
 
 # Run state, filled by the case builders.
 RECORDS = []; PAYMENTS = []; SEQ = collections.Counter(); COVER = {}

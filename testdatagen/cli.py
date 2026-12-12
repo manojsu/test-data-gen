@@ -9,6 +9,7 @@ def main(argv=None):
     ap.add_argument("--rail", action="append", choices=["wire", "bank_account", "card", "wallet"], help="limit to a rail (repeatable)")
     ap.add_argument("--country", action="append", help="limit to a destination country code (repeatable)")
     ap.add_argument("--xml", action="append", choices=["pain.001", "pacs.008"], help="also write payment cases as XML messages (repeatable)")
+    ap.add_argument("--digest", action="store_true", help="print a SHA-256 digest of the generated JSON, to compare runs and machines")
     ap.add_argument("--safe-mode", action="store_true", help="use reserved test ranges where they exist (card numbers; US, CA and AU mobile numbers)")
     args = ap.parse_args(argv)
     from . import build, tiers, writers
@@ -32,4 +33,10 @@ def main(argv=None):
     pb = collections.Counter(r["expected_result"] for r in payments)
     print(f"  payments      {pb['PASS']:6} positive {pb['FAIL']:6} negative   across {ncor} corridors")
     print("  tiers:", dict(collections.Counter(r["tier"] for r in records + payments)))
+    if args.digest:
+        import hashlib
+        h = hashlib.sha256()
+        for name in ("beneficiaries.json", "payments.json"):
+            with open(f"{args.out}/{name}", "rb") as f: h.update(f.read())
+        print("digest", h.hexdigest())
     return 0

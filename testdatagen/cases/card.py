@@ -29,9 +29,11 @@ def card_cases(cc, cname):
                 {"card_network": net})
     base = ex = None
     for i, (net, gen) in enumerate(card_nets(cc)):
+        scope(cc, "card", i)
         b, e = build(net, gen)
         rec(cc, cname, rail, f"VALID_{net}" + ("_2_SERIES" if i == 2 else ""), b, conf, notes=note, extra=e)
         if i == 0: base, ex = b, e
+    scope(cc, "card", "negatives")
     p = getp(base, P_ACCT)
     unk = pan("9" + digits(5), 16)
     for sc, path, v, why, basis in [

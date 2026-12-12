@@ -314,3 +314,24 @@ def test_safe_mode_uses_reserved_ranges(tmp_path):
     assert us and all(r["beneficiary"]["CdtrAcct"]["Prxy"]["Id"].startswith("+120255501") and r["collision_safe"] for r in us)
     india = [r for r in recs if r["destination_country"] == "IN" and r["scenario"] == "VALID_MOBILE_WALLET"]
     assert india and not any(r["collision_safe"] for r in india)      # no reserved range exists for India
+
+GOLDEN = os.path.join(ROOT, "tests", "golden_digest.txt")
+def test_output_matches_the_golden_digest(tmp_path):
+    """
+    The standard tier must be byte-identical to the recorded digest on every supported Python version.
+    When a change to the data is intended, update the file:
+        python3 -m testdatagen --tier standard --out /tmp/golden --digest | tail -1 | cut -d" " -f2 > tests/golden_digest.txt
+    """
+    out = subprocess.run([sys.executable, "-m", "testdatagen", "--tier", "standard", "--out", str(tmp_path / "g"), "--digest"],
+                         cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    assert out.strip().splitlines()[-1].split()[1] == open(GOLDEN).read().strip()
+
+def test_a_block_does_not_depend_on_what_was_generated_before_it(records):
+    """Generating one country and rail on its own gives the same values as in the full run."""
+    from testdatagen import core
+    from testdatagen.cases.bank import iban_cases
+    want = next(r for r in records if r["test_id"] == "FR-wire-VALID_INDIVIDUAL")["beneficiary"]
+    core.reset(); core.seed(20261211); core.CCY["FR"] = "EUR"
+    iban_cases("FR", "France", "wire")
+    assert core.RECORDS[0]["beneficiary"] == want
+    core.reset()
