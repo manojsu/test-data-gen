@@ -12,7 +12,9 @@ the full payment instruction is next (see [ROADMAP.md](ROADMAP.md)). Every value
     python3 -m testdatagen --tier standard --rail wire --country IN --country PH
     pytest -q                                 # self-checks on the generated data
 
-The same `--seed` always reproduces the same data, as long as the pinned library versions are used.
+The same `--seed` reproduces the same data on the same Python version with the pinned libraries. Output
+differs between Python versions (3.10 and 3.13 give different values for some fields), so pin the interpreter
+too if you compare data sets across machines.
 
 ## Tiers
 
