@@ -48,6 +48,13 @@ def write_payments(out, payments):
     with open(f"{out}/payments.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=head); w.writeheader(); w.writerows(rows)
 
+def write_mock_plan(out, payments):
+    from . import lifecycle
+    plan = lifecycle.mock_plan(payments)
+    with open(f"{out}/mock_plan.json", "w", encoding="utf-8") as f:
+        json.dump(plan, f, ensure_ascii=False, indent=1)
+    return len(plan)
+
 def write_corridors(out, payments):
     """One row per corridor (origin, source currency, destination, target currency, rail) with its case counts."""
     cor = {}

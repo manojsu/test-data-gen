@@ -235,6 +235,7 @@ def build(bases, archetype_of, priority):
                     r = prec(ctx, "RAIL_NOT_AVAILABLE_FOR_DESTINATION", pay, copy.deepcopy(rec_["beneficiary"]), "FAIL", f"The {rail} rail is not offered to {cc}", "rail", B_PLAT)
                     r["axis"] = "corridor"
                     continue
+                via_correspondent = False
                 for i, c in enumerate(cs):
                     rec_, ctx = ctx_for(c)
                     scope("payment", oc, cc, rail, *c.values())
@@ -247,6 +248,8 @@ def build(bases, archetype_of, priority):
                              "PmtInf/CdtTrfTxInf/Cdtr/PstlAdr/Ctry", B_PLAT)["axis"] = "corridor"
                         continue
                     prec(ctx, "VALID_PAYMENT", pay, ben)
+                    if cc in pri and "IntrmyAgt1" in pay and not via_correspondent:
+                        lifecycle.correspondent_cases(ctx, pay, ben, prec); via_correspondent = True
                     if i == 0:
                         if rail == "wire" or cc in pri[:5]: negatives(ctx, pay, ben, "full" if cc in pri else "local")
                         if cc in pri: corridor_negatives(ctx, pay, ben)

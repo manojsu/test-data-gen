@@ -446,3 +446,21 @@ def test_name_checks_and_identification_reach_every_rail(records):
     assert {r["rail"] for r in records if r["axis"] == "identification"} == {"wire", "bank_account", "card", "wallet"}
     bank = {r["destination_country"] for r in records if r["axis"] == "identification" and r["rail"] == "bank_account"}
     assert len(bank) > 230
+
+def test_lifecycle_choreography(payments):
+    from testdatagen import lifecycle
+    for r in payments:
+        ch = r["lifecycle"]["choreography"]
+        assert ch[0] == {"step": 1, "from": "PAYER", "to": "PLATFORM", "message": "pain.001"}, r["test_id"]
+        assert [s["step"] for s in ch] == list(range(1, len(ch) + 1))
+        for s in ch:
+            assert bool(s.get("mock")) == (s["from"] not in ("PAYER", "PLATFORM")), (r["test_id"], s)
+        if r["lifecycle"]["outcome"] in ("REJECTED", "HELD_FOR_REVIEW"):
+            assert all(s["to"] in ("PLATFORM", "PAYER") for s in ch), r["test_id"]     # never leaves the platform
+    ret = next(r for r in payments if r["scenario"] == "LIFECYCLE_RETURN_VIA_CORRESPONDENT")
+    msgs = [(s["from"], s["to"], s["message"], s.get("reason_code")) for s in ret["lifecycle"]["choreography"]]
+    assert ("CORRESPONDENT", "BENEFICIARY_BANK", "pacs.008", None) in msgs
+    assert ("BENEFICIARY_BANK", "CORRESPONDENT", "pacs.004", "AC04") in msgs and ("CORRESPONDENT", "PLATFORM", "pacs.004", "AC04") in msgs
+    plan = lifecycle.mock_plan(payments)
+    assert plan["SIM-RETURN-AC04"]["outcome"] == "RETURNED" and all(s["mock"] for s in plan["SIM-RETURN-AC04"]["respond"])
+    assert {"SIM-RECALL-ACCEPT", "SIM-RECALL-REFUSE", "SIM-REJECT-AG01"} <= set(plan)

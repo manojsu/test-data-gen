@@ -51,7 +51,7 @@ replace it with your own top corridors.
 | `directory/` | Optional: your own bank directory extract (see `directory/README.md`) |
 | `build_reference.py` | Rebuilds `reference/banks.json` from the source snapshot |
 | `tests/` | Self-checks, run in CI on every push |
-| `output/` | Generated files (not committed): `beneficiaries.json/.csv`, `payments.json/.csv`, `corridors.csv`, `coverage.csv`, `skipped.csv`, and `xml/` when requested |
+| `output/` | Generated files (not committed): `beneficiaries.json/.csv`, `payments.json/.csv`, `corridors.csv`, `mock_plan.json`, `coverage.csv`, `skipped.csv`, and `xml/` when requested |
 
 ## Beneficiary cases
 
@@ -209,6 +209,12 @@ Lifecycle cases, generated on the wire rail for the priority destinations, cover
 | Recall accepted | `CANCELLED_AND_RETURNED` | camt.056, camt.029 `CNCL`, pacs.004 `FOCR` |
 | Recall refused after credit | `CANCELLATION_REFUSED` | camt.056, camt.029 `RJCR` |
 | Duplicate | `REJECTED` | Second submission with the same end-to-end ID and UETR, `DUPL` |
+
+Each lifecycle also has a `choreography`: the exchange hop by hop, with sender, receiver, message, status and
+reason, including the correspondent leg where one is used and the customer-side messages (pain.002, camt.054,
+camt.055, camt.029). Steps marked `mock` are sent by a party other than the platform or the payer, so a stub has
+to produce them. `mock_plan.json` collects those steps per simulator token, so the same data that drives the test
+runner can seed the downstream mocks.
 
 Returns and recalls depend on the far end. To drive them, each such case carries a token like `SIM-RETURN-AC04`
 at the start of its remittance information (also in `lifecycle.simulator_trigger`); a stub standing in for the

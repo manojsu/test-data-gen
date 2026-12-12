@@ -31,7 +31,7 @@ def main(argv=None):
         return rs
     records = pick(build.build(args.seed, safe=args.safe_mode, strict=args.strict_safe_mode)); payments = pick(PAYMENTS)
     writers.write(args.out, records); writers.write_payments(args.out, payments)
-    ncor = writers.write_corridors(args.out, payments)
+    ncor = writers.write_corridors(args.out, payments); writers.write_mock_plan(args.out, payments)
     if args.xml: print(f"{writers.write_xml(args.out, payments, args.xml, args.app_header)} XML messages written to {args.out}/xml")
     by = collections.Counter((r["rail"], r["expected_result"]) for r in records)
     print(f"{len(records)} beneficiary cases and {len(payments)} payment cases, {len({r['destination_country'] for r in records})} countries, tier {args.tier}, seed {args.seed}")

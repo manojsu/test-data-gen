@@ -15,8 +15,66 @@ OK = ["ACTC", "ACCP", "ACSP", "ACCC"]
 def _msgs(seq, reason=None):
     return [{"type": "pain.002", "status": s, **({"reason_code": reason} if s == "RJCT" and reason else {})} for s in seq]
 
+PAYOUT = {"wire": ("pacs.008", "BENEFICIARY_BANK"), "bank_account": ("pacs.008", "BENEFICIARY_BANK"),
+          "card": ("card network credit", "CARD_NETWORK"), "wallet": ("wallet provider credit", "WALLET_PROVIDER")}
+
+def choreography(r):
+    """
+    The message exchange behind a lifecycle, hop by hop. Steps marked "mock" are sent by a party other than the
+    platform under test or the payer, so a stub has to produce them; the rest are what the platform should emit.
+    """
+    life = r["lifecycle"]; pay = r["payment"]; out = life["outcome"]; seq = life["status_sequence"]
+    payout, far = PAYOUT[r["rail"]]
+    nxt = "CORRESPONDENT" if r["rail"] == "wire" and "IntrmyAgt1" in pay else far
+    reason = next((m.get("reason_code") for m in reversed(life["messages"]) if m.get("reason_code")), None)
+    steps = []
+    def add(frm, to, msg, **k): steps.append({"step": len(steps) + 1, "from": frm, "to": to, "message": msg, **{a: b for a, b in k.items() if b}})
+    def status(st, code=None): add("PLATFORM", "PAYER", "pain.002", status=st, reason_code=code if st == "RJCT" else None)
+    def forward(msg=None):
+        add("PLATFORM", nxt, msg or payout)
+        if nxt == "CORRESPONDENT": add("CORRESPONDENT", far, msg or "pacs.008", mock=True)
+    def back(msg, **k):
+        add(far, nxt if nxt != far else "PLATFORM", msg, mock=True, **k)
+        if nxt == "CORRESPONDENT": add("CORRESPONDENT", "PLATFORM", msg, mock=True, **k)
+    add("PAYER", "PLATFORM", "pain.001")
+    if out in ("REJECTED", "HELD_FOR_REVIEW"):
+        for st in seq: status(st, reason)
+        return steps
+    status("ACTC"); status("ACCP")
+    if "PDNG" in seq: status("PDNG")
+    if out == "REJECTED_DOWNSTREAM":
+        add("PLATFORM", nxt, payout); status("ACSP")
+        add(nxt, "PLATFORM", "pacs.002", mock=True, status="RJCT", reason_code=reason); status("RJCT", reason)
+        return steps
+    forward(); status("ACSP")
+    if out == "RETURNED":
+        back("pacs.004", reason_code=reason); add("PLATFORM", "PAYER", "camt.054", note="returned funds credited back")
+    elif out == "CANCELLED_AND_RETURNED":
+        add("PAYER", "PLATFORM", "camt.055"); forward("camt.056")
+        back("camt.029", status="CNCL"); back("pacs.004", reason_code="FOCR"); add("PLATFORM", "PAYER", "camt.029", status="CNCL")
+    else:
+        back("pacs.002" if r["rail"] in ("wire", "bank_account") else "credit confirmation", status="ACCC"); status("ACCC")
+        if out == "CANCELLATION_REFUSED":
+            add("PAYER", "PLATFORM", "camt.055"); forward("camt.056")
+            back("camt.029", status="RJCR", reason_code="CUST"); add("PLATFORM", "PAYER", "camt.029", status="RJCR", reason_code="CUST")
+    return steps
+
 def attach(payments):
-    """Lifecycle for ordinary cases, derived from the expected result."""
+    """Lifecycle for ordinary cases, derived from the expected result; then the hop-by-hop choreography for every case."""
+    _base(payments)
+    for r in payments: r["lifecycle"]["choreography"] = choreography(r)
+
+def mock_plan(payments):
+    """What a downstream stub must send, keyed by the simulator token it finds in the remittance information."""
+    plan = {}
+    for r in payments:
+        trig = r["lifecycle"].get("simulator_trigger")
+        if trig and trig not in plan:
+            plan[trig] = {"outcome": r["lifecycle"]["outcome"], "example_case": r["test_id"],
+                          "respond": [st for st in r["lifecycle"]["choreography"] if st.get("mock")]}
+    return plan
+
+def _base(payments):
     for r in payments:
         if "lifecycle" in r: continue
         code = r.get("expected_reason_code") or None
@@ -65,3 +123,17 @@ def cases(ctx, pay, ben, prec):
     dup["axis"] = "lifecycle"; dup["duplicate_of"] = first["test_id"]
     dup["lifecycle"] = {"outcome": "REJECTED", "status_sequence": ["ACTC", "RJCT"], "messages": _msgs(["ACTC", "RJCT"], "DUPL"),
                         "note": f"Submit {first['test_id']} first."}
+
+
+def correspondent_cases(ctx, pay, ben, prec):
+    """The same outcomes on a payment routed through a correspondent, so the extra leg is exercised."""
+    def emit(sc, token, life):
+        p = copy.deepcopy(pay)
+        p["PmtId"] = {"InstrId": "INSTR" + digits(10), "EndToEndId": "E2E" + digits(12), "UETR": str(uuid.UUID(int=R.getrandbits(128), version=4))}
+        p["RmtInf"] = {"Ustrd": [f"{token} {pay['RmtInf']['Ustrd'][0]}"[:140]]}; life["simulator_trigger"] = token
+        r = prec(ctx, sc, p, copy.deepcopy(ben)); r["axis"] = "lifecycle"; r["lifecycle"] = life
+    sent = ["ACTC", "ACCP", "ACSP"]
+    emit("LIFECYCLE_RETURN_VIA_CORRESPONDENT", "SIM-RETURN-AC04",
+         {"outcome": "RETURNED", "status_sequence": sent, "messages": _msgs(sent) + [{"type": "pacs.004", "reason_code": "AC04"}]})
+    emit("LIFECYCLE_REJECTED_BY_CORRESPONDENT", "SIM-REJECT-AG01",
+         {"outcome": "REJECTED_DOWNSTREAM", "status_sequence": sent + ["RJCT"], "messages": _msgs(sent + ["RJCT"], "AG01")})
