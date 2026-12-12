@@ -74,7 +74,7 @@ def alias_cases(cc, cname):
         def N(sc, v, why, basis=B_ALIAS, path=P_PRXID):
             b = copy.deepcopy(base); setp(b, path, v)
             if path == P_PRXID: setp(b, P_ACCT, acct_id(v))
-            rec(cc, cname, rail, f"{tag}_{sc}", b, conf, "FAIL", why, xp(path), basis, extra=ex, btype=bt)
+            rec(cc, cname, rail, f"{tag}_{sc}", b, conf, "FAIL", why, xp(path), basis, extra=ex, btype=bt, base=base)
         kind = k["kind"]
         if kind == "id":
             if k["valid"]:

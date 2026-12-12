@@ -59,10 +59,10 @@ def type_cases(cc, cname, ind, co, conf, rail="wire"):
         pv, bv = spec["person"], spec["business"]
         b = copy.deepcopy(co); setp(b, P_ID, {"OrgId": {"Othr": {"Id": pv["gen"](), "SchmeNm": {"Cd": pv["code"]}}}})
         rec(cc, cname, rail, "PERSONAL_ID_ON_BUSINESS", b, conf, "FAIL", f"Business beneficiary carries a personal {pv['label']}: {DISTINCT_WHY[cc]}",
-            xp(P_ID + ("OrgId", "Othr", "Id")), B_SCHEME, btype="business")
+            xp(P_ID + ("OrgId", "Othr", "Id")), B_SCHEME, btype="business", base=co)
         b = copy.deepcopy(ind); setp(b, P_ID, {"PrvtId": {"Othr": {"Id": bv["gen"](), "SchmeNm": {"Cd": bv["code"]}}}})
         rec(cc, cname, rail, "BUSINESS_ID_ON_INDIVIDUAL", b, conf, "FAIL", f"Individual beneficiary carries a business {bv['label']}: {DISTINCT_WHY[cc]}",
-            xp(P_ID + ("PrvtId", "Othr", "Id")), B_SCHEME, btype="individual")
+            xp(P_ID + ("PrvtId", "Othr", "Id")), B_SCHEME, btype="individual", base=ind)
 
 
 def individual_id_cases(cc, cname, ind, conf, rail):

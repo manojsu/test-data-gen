@@ -25,6 +25,19 @@ and 3.13; CI runs 3.10 and 3.12 against a recorded digest). Values in one block 
 only on the seed and that block, so adding or reordering cases elsewhere does not change them. `--digest` prints
 a SHA-256 of the output for comparing runs and machines.
 
+## Reading a case without knowing ISO 20022
+
+Every case carries three plain-language fields, so nobody has to decode element names to see what it tests:
+
+- `summary`: one line, e.g. *Wire beneficiary in India: IFSC fifth character must be 0 - expect rejection with RC08.*
+- `mutation`: exactly what was changed from a valid case: the field (with a human label), the valid value and
+  the value in this case.
+- `how_to_verify`: what to check in the system under test.
+
+`explain` prints any case as a card, with every value under a human label (Beneficiary name, IBAN, Bank BIC ...):
+
+    python3 -m testdatagen explain IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO
+
 ## Tiers
 
 | Tier | Beneficiary cases | Payment cases | What it holds | When to run |

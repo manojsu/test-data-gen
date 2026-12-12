@@ -12,7 +12,7 @@ from .cases.alias import alias_cases
 from .cases.namematch import name_match_cases, lookup_name_cases
 from .cases.alias import ALIASES
 from .cases.wallet import WALLETS
-from . import tiers, policy, payments, lifecycle, screening
+from . import tiers, policy, payments, lifecycle, screening, describe
 
 BANK_RAILS = ("wire", "bank_account")
 
@@ -93,6 +93,7 @@ def build(seed_value, safe=False, strict=False):
     policy.apply(RECORDS); policy.apply(PAYMENTS)
     lifecycle.attach(PAYMENTS)
     for r in RECORDS + PAYMENTS: r["collision_safe"] = collision_safe(r)
+    describe.annotate(RECORDS); describe.annotate(PAYMENTS)
     if strict:
         # Fail closed: keep only cases whose identifying value comes from a reserved test range, and say what was dropped.
         dropped = collections.Counter()
@@ -103,15 +104,15 @@ def build(seed_value, safe=False, strict=False):
         for (cc, cname, rail), k in sorted(dropped.items()):
             SKIPPED.append((cc, cname, f"strict safe mode: {k} {rail} cases dropped, no reserved test range for their identifiers"))
     tiers.assign(RECORDS); tiers.assign(PAYMENTS)
-    plead = ["test_id", "tier", "corridor", "origin_country", "source_currency", "destination_country", "country_name", "target_currency", "rail",
+    plead = ["test_id", "summary", "tier", "corridor", "origin_country", "source_currency", "destination_country", "country_name", "target_currency", "rail",
              "archetype", "axis", "sender_type", "beneficiary_type", "amount_tier", "scenario", "expected_result", "expected_reason_code",
-             "expected_reason_name", "rejection_stage", "failure_reason", "failed_field", "rule_basis"]
+             "expected_reason_name", "rejection_stage", "failure_reason", "failed_field", "rule_basis", "mutation", "how_to_verify"]
     ptail = ["payment", "beneficiary"]
     for i, r in enumerate(PAYMENTS):
         PAYMENTS[i] = {**{k: r[k] for k in plead}, **{k: v for k, v in r.items() if k not in plead + ptail}, **{k: r[k] for k in ptail}}
     # stable, readable key order
-    lead = ["test_id", "tier", "destination_country", "country_name", "currency", "rail", "archetype", "axis", "beneficiary_type", "scenario",
-            "expected_result", "expected_reason_code", "expected_reason_name", "rejection_stage", "failure_reason", "failed_field", "rule_basis"]
+    lead = ["test_id", "summary", "tier", "destination_country", "country_name", "currency", "rail", "archetype", "axis", "beneficiary_type", "scenario",
+            "expected_result", "expected_reason_code", "expected_reason_name", "rejection_stage", "failure_reason", "failed_field", "rule_basis", "mutation", "how_to_verify"]
     tail = ["beneficiary"]
     for i, r in enumerate(RECORDS):
         RECORDS[i] = {**{k: r[k] for k in lead}, **{k: v for k, v in r.items() if k not in lead + tail}, **{k: r[k] for k in tail}}

@@ -7,6 +7,8 @@ def flat(d, pre=""):
     for k, v in d.items():
         key = f"{pre}{k}"
         if isinstance(v, dict): o.update(flat(v, key + "."))
+        elif isinstance(v, list) and v and isinstance(v[0], dict) and "mutated" in v[0]:
+            o[key] = "; ".join(f"{m['label']}: {m['valid']!r} -> {m['mutated']!r}" for m in v)
         elif isinstance(v, list): o[key] = " | ".join(map(str, v))
         else: o[key] = v
     return o

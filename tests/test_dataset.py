@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import build, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
+from testdatagen import build, describe, explain, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -146,6 +146,8 @@ def test_name_match_vectors(records):
     for r in nm:
         assert r["expected_result"] == want[r["name_match"]["expected_outcome"]]
         assert r["beneficiary"]["Cdtr"]["Nm"] == r["name_match"]["supplied_name"]
+        if r["name_match"]["expected_outcome"] in ("CLOSE_MATCH", "NO_MATCH"):
+            assert r["name_match"]["supplied_name"] != r["name_match"]["registered_account_name"], r["test_id"]
 
 def test_every_failure_has_a_known_reason_code(records):
     for r in records:
@@ -464,3 +466,26 @@ def test_lifecycle_choreography(payments):
     plan = lifecycle.mock_plan(payments)
     assert plan["SIM-RETURN-AC04"]["outcome"] == "RETURNED" and all(s["mock"] for s in plan["SIM-RETURN-AC04"]["respond"])
     assert {"SIM-RECALL-ACCEPT", "SIM-RECALL-REFUSE", "SIM-REJECT-AG01"} <= set(plan)
+
+def test_every_case_reads_in_plain_language(records, payments):
+    for r in records + payments:
+        assert r["summary"] and r["how_to_verify"] and isinstance(r["mutation"], list), r["test_id"]
+        assert "_base" not in r
+        assert r["summary"].startswith(("Wire", "Bank account", "Card", "Wallet")), r["test_id"]
+    r = next(x for x in records if x["test_id"] == "IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO")
+    (m,) = r["mutation"]
+    assert m["label"] == "Bank clearing code" and m["valid"][4] == "0" and m["mutated"][4] == "1" and m["valid"][:4] == m["mutated"][:4]
+    assert "RC08" in r["summary"] and "India" in r["summary"]
+    gone = next(x for x in records if x["test_id"] == "IN-wire-TOWN_MISSING")
+    assert gone["mutation"][0]["label"] == "Town" and gone["mutation"][0]["mutated"] is None
+    p = next(x for x in payments if x["test_id"] == "PAY-CA-IN-wire-AMOUNT_ZERO")
+    assert [m["label"] for m in p["mutation"]] == ["Amount"] and "Canada" in p["summary"]
+    single = [x for x in records if x["expected_result"] == "FAIL" and x["axis"] == "account_and_agent" and not x["scenario"].startswith("VALID_")]
+    assert sum(1 for x in single if len(x["mutation"]) >= 1) == len(single)       # every such negative shows what changed
+
+def test_explain_card_and_form_values(records):
+    r = next(x for x in records if x["test_id"] == "DE-wire-IBAN_CHECK_DIGITS_INVALID")
+    card = explain.card(r)
+    assert "What was changed" in card and "IBAN" in card and "How to verify" in card and r["mutation"][0]["valid"] in card
+    labels = [lab for lab, _ in describe.form_values(r)]
+    assert labels[0] == "Beneficiary name" and "IBAN" in labels and "Bank BIC (SWIFT code)" in labels and len(labels) == len(set(labels))

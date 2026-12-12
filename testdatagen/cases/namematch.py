@@ -9,6 +9,12 @@ from ..core import *
 from ..refdata import *
 from ..records import *
 
+def one_char_typo(s):
+    """Swap two neighbouring letters that differ, so the result is never the same name."""
+    for i in range(2, len(s) - 1):
+        if s[i] != s[i + 1] and s[i].isalpha() and s[i + 1].isalpha(): return s[:i] + s[i + 1] + s[i] + s[i + 2:]
+    return s + "e"
+
 AU_NZ = {"AU": "Australian Confirmation of Payee", "NZ": "New Zealand Confirmation of Payee"}
 def scheme_for(cc):
     if cc == "GB": return "UK Confirmation of Payee"
@@ -31,7 +37,7 @@ def name_match_cases(cc, cname, ind, co, conf):
     while f2 == f: f2 = R.choice(first_pool)
     while l2 == l: l2 = R.choice(last_pool)
     reg = f"{f} {l}"
-    typo = lambda s: s[:2] + s[3] + s[2] + s[4:] if len(s) > 4 else s + "e"
+    typo = one_char_typo
     person = [
         ("EXACT", reg, reg, "MATCH", ""),
         ("CASE_DIFFERENCE", reg, reg.upper(), "MATCH", "Upper and lower case are ignored"),
@@ -63,7 +69,7 @@ def name_match_cases(cc, cname, ind, co, conf):
         if cc == "GB" and (uk_code or UK_CODE.get(outcome)): nm["expected_scheme_code"] = uk_code or UK_CODE[outcome]
         res = RESULT[outcome]
         rec(cc, cname, rail, f"NAME_MATCH_{sc}", b, conf, res, why if res != "PASS" else "", "Cdtr/Nm" if res != "PASS" else "",
-            B_NAME if res != "PASS" else "", notes=why if res == "PASS" else "", extra={"name_match": nm}, btype=btype)
+            B_NAME if res != "PASS" else "", notes=why if res == "PASS" else "", extra={"name_match": nm}, btype=btype, base=base)
     for sc, registered, supplied, outcome, why in person: emit(sc, registered, supplied, outcome, why, ind, "individual")
     for sc, registered, supplied, outcome, why in business: emit(sc, registered, supplied, outcome, why, co, "business")
     if cc == "GB":   # an outcome specific to UK Confirmation of Payee
@@ -82,7 +88,7 @@ def lookup_name_cases(cc, cname, base, conf, rail, scheme, prefix="NAME_MATCH"):
     first_pool, last_pool = POOLS[cinfo(cc, cname)[1]]
     reg = base["Cdtr"]["Nm"]; parts = reg.split()
     f2 = next(x for x in first_pool if x not in parts); l2 = next(x for x in last_pool if x not in parts)
-    typo = lambda s: s[:2] + s[3] + s[2] + s[4:] if len(s) > 4 else s + "e"
+    typo = one_char_typo
     for sc, supplied, outcome, why in [
         ("EXACT", reg, "MATCH", ""),
         ("CASE_DIFFERENCE", reg.upper(), "MATCH", "Upper and lower case are ignored"),
@@ -91,4 +97,4 @@ def lookup_name_cases(cc, cname, base, conf, rail, scheme, prefix="NAME_MATCH"):
         b = copy.deepcopy(base); b["Cdtr"]["Nm"] = supplied; res = RESULT[outcome]
         rec(cc, cname, rail, f"{prefix}_{sc}", b, conf, res, why if res != "PASS" else "", "Cdtr/Nm" if res != "PASS" else "",
             B_NAME if res != "PASS" else "", notes=why if res == "PASS" else "",
-            extra={"name_match": {"scheme": scheme, "registered_account_name": reg, "supplied_name": supplied, "expected_outcome": outcome}}, btype="individual")
+            extra={"name_match": {"scheme": scheme, "registered_account_name": reg, "supplied_name": supplied, "expected_outcome": outcome}}, btype="individual", base=base)

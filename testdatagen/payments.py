@@ -92,7 +92,7 @@ def new_payment(oc, src, cc, tgt, rail, sender, btype, tier, charge="SHAR"):
     pay["RmtInf"] = {"Ustrd": [R.choice(REMITTANCE[sender]).format(n=digits(6))]}
     return pay
 
-def prec(ctx, scenario, pay, ben, expected="PASS", reason="", field="", basis="", notes=""):
+def prec(ctx, scenario, pay, ben, expected="PASS", reason="", field="", basis="", notes="", base=None):
     oc, cc, rail = ctx["origin_country"], ctx["destination_country"], ctx["rail"]
     tid = f"PAY-{oc}-{cc}-{rail}-{scenario}"
     if scenario in ("VALID_PAYMENT", "DOMESTIC_PAYMENT_SAME_COUNTRY"):      # one per combination of the corridor dimensions
@@ -101,6 +101,7 @@ def prec(ctx, scenario, pay, ben, expected="PASS", reason="", field="", basis=""
          "corridor": f"{oc}-{ctx['source_currency']}>{cc}-{ctx['target_currency']}:{rail}",
          "axis": "payment", "scenario": scenario, "expected_result": expected, "failure_reason": reason, "failed_field": field,
          "rule_basis": basis, "notes": notes, "execution_date_rule": "today+1bd", "payment": pay, "beneficiary": ben}
+    if base is not None: r["_base"] = base        # (valid payment, valid beneficiary) this case was derived from
     PAYMENTS.append(r)
     return r
 
@@ -110,7 +111,7 @@ def negatives(ctx, pay, ben, scope):
     tgt = ctx["target_currency"]; d = decimals(tgt); cc = ctx["destination_country"]
     def N(sc, path, val, why, basis, field, date_rule=None):
         p = copy.deepcopy(pay); setp(p, path, val)
-        r = prec(ctx, sc, p, copy.deepcopy(ben), "FAIL", why, field, basis)
+        r = prec(ctx, sc, p, copy.deepcopy(ben), "FAIL", why, field, basis, base=(pay, ben))
         if date_rule: r["execution_date_rule"] = date_rule
     A = ("InstdAmt", "value"); AF = TX + "Amt/InstdAmt"
     whole = pay["InstdAmt"]["value"].split(".")[0]
@@ -122,7 +123,7 @@ def negatives(ctx, pay, ben, scope):
     if other != tgt:
         p = copy.deepcopy(pay); p["InstdAmt"] = {"Ccy": other, "value": amount(other, "small")}; p.pop("IntrmyAgt1", None)
         prec({**ctx, "target_currency": other}, "TARGET_CURRENCY_NOT_DELIVERABLE", p, copy.deepcopy(ben), "FAIL",
-             f"{other} cannot be delivered to {cc} on this rail", AF + "/@Ccy", B_PLAT)
+             f"{other} cannot be delivered to {cc} on this rail", AF + "/@Ccy", B_PLAT, base=(pay, ben))
     if scope != "full": return
     N("AMOUNT_ZERO", A, "0" if d == 0 else "0." + "0" * d, "Amount is zero", B_PAY, AF)
     N("AMOUNT_NEGATIVE", A, "-" + pay["InstdAmt"]["value"], "Amount is negative", B_SCHEMA, AF)
@@ -198,7 +199,7 @@ def corridor_negatives(ctx, pay, ben):
     """Cases that are valid payments but fall outside what the rail offers."""
     rail = ctx["rail"]; rc = corridors()["rails"][rail]; cc = ctx["destination_country"]; local = CCY[cc]
     def emit(sc, changes, pay2, why, field):
-        r = prec({**ctx, **changes}, sc, pay2, copy.deepcopy(ben), "FAIL", why, field, B_PLAT)
+        r = prec({**ctx, **changes}, sc, pay2, copy.deepcopy(ben), "FAIL", why, field, B_PLAT, base=(pay, ben))
         r["axis"] = "corridor"
     if "large" not in rc["amount_tiers"]:
         p = copy.deepcopy(pay); p["InstdAmt"]["value"] = amount(ctx["target_currency"], "large")

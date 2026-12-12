@@ -30,7 +30,7 @@ def beneficiary_cases(cc, cname, ind, co, conf):
         why = "" if res == "PASS" else f"{'Matches' if expected == 'HIT' else 'Resembles'} watchlist entry {wid} ({wl[wid]['name']})"
         note = "" if res != "PASS" else ("No watchlist entry should match." if not wid else f"Benign lookalike of {wid}: a false-positive candidate, expected to clear.")
         rec(cc, cname, rail, sc, b, conf, res, why, field if res != "PASS" else "", B_SCREEN if res != "PASS" else "", notes=note,
-            extra={"screening": _info(expected, wid, field, technique)}, btype=btype)
+            extra={"screening": _info(expected, wid, field, technique)}, btype=btype, base=base)
     I = lambda sc, v, exp, wid, tech: emit(sc, ind, P_NM, v, exp, wid, tech, "individual")
     C = lambda sc, v, exp, wid, tech: emit(sc, co, P_NM, v, exp, wid, tech, "business")
     I("SCREEN_CLEAN_NAME", ind["Cdtr"]["Nm"], "NO_HIT", "", "control")
@@ -57,7 +57,7 @@ def payment_cases(ctx, pay, ben, prec):
         p = copy.deepcopy(pay); setp(p, path, value); res = RESULT[expected]
         why = "" if res == "PASS" else f"{'Matches' if expected == 'HIT' else 'Resembles'} watchlist entry {wid} ({wl[wid]['name']})"
         r = prec(ctx, sc, p, copy.deepcopy(ben), res, why, field if res != "PASS" else "", B_SCREEN if res != "PASS" else "",
-                 "" if res != "PASS" else f"Benign text resembling {wid}: expected to clear.")
+                 "" if res != "PASS" else f"Benign text resembling {wid}: expected to clear.", base=(pay, ben))
         r["axis"] = "screening"; r["screening"] = _info(expected, wid, field, technique)
     emit("SCREEN_PAYER_NAME", ("Dbtr", "Nm"), p2["name"], "HIT", p2["id"], "PmtInf/Dbtr/Nm", "exact")
     emit("SCREEN_PAYER_ALIAS", ("Dbtr", "Nm"), p2["aliases"][1], "HIT", p2["id"], "PmtInf/Dbtr/Nm", "alias")
