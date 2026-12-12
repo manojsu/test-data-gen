@@ -168,6 +168,18 @@ def negatives(ctx, pay, ben, scope):
         cbic = getp(ben, P_BIC) if "CdtrAgt" in ben and "BICFI" in ben["CdtrAgt"]["FinInstnId"] else None
         if cbic: N("INTERMEDIARY_SAME_AS_CREDITOR_AGENT", ("IntrmyAgt1", "FinInstnId", "BICFI"), cbic, "Intermediary bank is the same as the beneficiary bank", B_PLAT, I)
 
+def header_cases(ctx, pay, ben):
+    """Cases on the business application header that travels with a pacs.008."""
+    def emit(sc, override, why, basis, field):
+        r = prec(ctx, sc, copy.deepcopy(pay), copy.deepcopy(ben), "FAIL", why, "AppHdr/" + field, basis)
+        r["axis"] = "header"; r["app_header"] = override
+    emit("HEADER_BUSINESS_MESSAGE_ID_DIFFERS", {"BizMsgIdr": "OTHER-MESSAGE-0001"}, "BizMsgIdr differs from the message ID in the group header", B_CBPR, "BizMsgIdr")
+    emit("HEADER_MESSAGE_DEFINITION_WRONG", {"MsgDefIdr": "pacs.009.001.08"}, "MsgDefIdr names a different message from the one carried", B_CBPR, "MsgDefIdr")
+    emit("HEADER_SENDER_NOT_INSTRUCTING_AGENT", {"Fr": {"FIId": {"FinInstnId": {"BICFI": "DEUTDEFF"}}}}, "Header sender is not the instructing agent of the payment", B_CBPR, "Fr")
+    emit("HEADER_CREATION_DATE_WITHOUT_OFFSET", {"CreDt": "2027-01-04T09:00:00"}, "Creation date has no UTC offset", B_CBPR, "CreDt")
+    emit("HEADER_SENDER_BIC_INVALID", {"Fr": {"FIId": {"FinInstnId": {"BICFI": pay["DbtrAgt"]["FinInstnId"]["BICFI"][:7]}}}}, "Header sender BIC must be 8 or 11 characters", B_SCHEMA, "Fr")
+    emit("HEADER_RECEIVER_MISSING", {"To": None}, "Header receiver is missing", B_SCHEMA, "To")
+
 def combos(oc, o, cc, rail):
     """The payments to generate for one origin, destination and rail, as a list of dicts."""
     cfg = corridors(); rc = cfg["rails"][rail]; local = CCY[cc]
@@ -241,6 +253,7 @@ def build(bases, archetype_of, priority):
                         if cc in pri and rail == "wire":
                             lifecycle.cases(ctx, pay, ben, prec)
                             screening.payment_cases(ctx, pay, ben, prec)
+                            header_cases(ctx, pay, ben)
                             scope("payment", oc, cc, "cross_boundary")
                             crossboundary.cases(ctx, pay, ind["beneficiary"], (co or ind)["beneficiary"], prec, amount, decimals)
     return PAYMENTS

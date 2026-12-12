@@ -43,8 +43,25 @@ def pacs008(record, msg_id="MSG-0001", created="2027-01-04T09:00:00"):
     if date is not None: t["IntrBkSttlmDt"] = date
     for k in ("ChrgBr", "Dbtr", "DbtrAcct", "DbtrAgt"):
         if k in pay: t[k] = pay[k]
+    # instructing agent: the payer's bank; instructed agent: the next bank in the chain
+    frm, to = _bic(pay.get("DbtrAgt")), _bic(pay.get("IntrmyAgt1")) or _bic(ben.get("CdtrAgt"))
+    if frm: t["InstgAgt"] = {"FinInstnId": {"BICFI": frm}}
+    if to: t["InstdAgt"] = {"FinInstnId": {"BICFI": to}}
     return {"FIToFICstmrCdtTrf": {
         "GrpHdr": {"MsgId": msg_id, "CreDtTm": created, "NbOfTxs": "1", "SttlmInf": {"SttlmMtd": "INDA"}},
         "CdtTrfTxInf": t}}
+
+def _bic(agent):
+    return ((agent or {}).get("FinInstnId") or {}).get("BICFI")
+
+BUSINESS_SERVICE = "swift.cbprplus.02"      # set to the CBPR+ release your counterparties expect
+def app_header(record, msg_id="MSG-0001", created="2027-01-04T09:00:00+00:00"):
+    """Business application header (head.001.001.02) for the pacs.008 built from the record."""
+    pay = record.get("payment") or WRAPPER; ben = record["beneficiary"]
+    frm, to = _bic(pay.get("DbtrAgt")), _bic(pay.get("IntrmyAgt1")) or _bic(ben.get("CdtrAgt"))
+    hdr = {"Fr": {"FIId": {"FinInstnId": {"BICFI": frm}}} if frm else None, "To": {"FIId": {"FinInstnId": {"BICFI": to}}} if to else None,
+           "BizMsgIdr": msg_id, "MsgDefIdr": "pacs.008.001.08", "BizSvc": BUSINESS_SERVICE, "CreDt": created}
+    hdr.update(record.get("app_header") or {})             # a header case overrides elements; None removes one
+    return {k: v for k, v in hdr.items() if v is not None}
 
 BUILDERS = {"pain.001": pain001, "pacs.008": pacs008}

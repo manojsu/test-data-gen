@@ -106,6 +106,7 @@ def main(argv=None):
     ap.add_argument("--today", help="date to treat as today, YYYY-MM-DD (default: the real date)")
     ap.add_argument("--run-id", help="fix the run ID to reproduce a run exactly (default: random)")
     ap.add_argument("--xml", action="append", choices=["pain.001", "pacs.008"], help="also write XML messages (repeatable)")
+    ap.add_argument("--app-header", action="store_true", help="with --xml pacs.008: wrap each message with its business application header")
     args = ap.parse_args(argv)
     from . import writers
     with open(os.path.join(args.src, "payments.json"), encoding="utf-8") as f: payments = json.load(f)
@@ -113,7 +114,7 @@ def main(argv=None):
     out, report = materialize(payments, today, args.run_id)
     writers.write_payments(args.out, out)
     with open(os.path.join(args.out, "run.json"), "w", encoding="utf-8") as f: json.dump(report, f, indent=1)
-    if args.xml: report["xml_messages"] = writers.write_xml(args.out, out, args.xml)
+    if args.xml: report["xml_messages"] = writers.write_xml(args.out, out, args.xml, args.app_header)
     print(f"{report['cases']} payment cases materialized for {report['today']}, run {report['run_id']}, written to {args.out}")
     if not report["holiday_calendars"]: print("  holiday calendars not installed (pip install holidays): only weekends were skipped")
     elif report["calendars_not_available"]: print("  no holiday calendar for:", ", ".join(report["calendars_not_available"]))

@@ -15,6 +15,7 @@ def main(argv=None):
     ap.add_argument("--rail", action="append", choices=["wire", "bank_account", "card", "wallet"], help="limit to a rail (repeatable)")
     ap.add_argument("--country", action="append", help="limit to a destination country code (repeatable)")
     ap.add_argument("--xml", action="append", choices=["pain.001", "pacs.008"], help="also write payment cases as XML messages (repeatable)")
+    ap.add_argument("--app-header", action="store_true", help="with --xml pacs.008: wrap each message with its business application header (head.001)")
     ap.add_argument("--digest", action="store_true", help="print a SHA-256 digest of the generated JSON, to compare runs and machines")
     ap.add_argument("--safe-mode", action="store_true", help="use reserved test ranges where they exist (card numbers; US, CA and AU mobile numbers)")
     args = ap.parse_args(argv)
@@ -30,7 +31,7 @@ def main(argv=None):
     records = pick(build.build(args.seed, safe=args.safe_mode)); payments = pick(PAYMENTS)
     writers.write(args.out, records); writers.write_payments(args.out, payments)
     ncor = writers.write_corridors(args.out, payments)
-    if args.xml: print(f"{writers.write_xml(args.out, payments, args.xml)} XML messages written to {args.out}/xml")
+    if args.xml: print(f"{writers.write_xml(args.out, payments, args.xml, args.app_header)} XML messages written to {args.out}/xml")
     by = collections.Counter((r["rail"], r["expected_result"]) for r in records)
     print(f"{len(records)} beneficiary cases and {len(payments)} payment cases, {len({r['destination_country'] for r in records})} countries, tier {args.tier}, seed {args.seed}")
     for rail in ("wire", "bank_account", "card", "wallet"):

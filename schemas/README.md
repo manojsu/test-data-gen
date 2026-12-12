@@ -7,3 +7,5 @@ validate generated messages:
 - `pacs.008.001.08.xsd` FIToFICustomerCreditTransfer
 
 These are the versions used by CBPR+. Copies obtained through https://github.com/phoughton/pyiso20022.
+
+`head.001.001.02.xsd` is the Business Application Header used with pacs.008 under CBPR+.

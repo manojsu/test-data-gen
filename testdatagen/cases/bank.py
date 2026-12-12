@@ -23,7 +23,7 @@ def acct_negs_generic(cc, cname, rail, base, conf, extra):
     for sc, path, v, why, basis in [
         ("ACCOUNT_EXCEEDS_34_CHARS", P_ACCT, digits(35), "Account identifier longer than 34 characters (Max34Text)", B_SCHEMA),
         ("ACCOUNT_EMPTY", P_ACCT, "", "Account identifier is empty", B_SCHEMA),
-        ("ACCOUNT_MISSING", ("CdtrAcct",), DEL, "Creditor account is missing", B_CBPR),
+        ("ACCOUNT_MISSING", ("CdtrAcct",), DEL, "Creditor account is missing (optional in the schema, needed to pay a bank account)", B_PLAT),
         ("ACCOUNT_SPECIAL_CHARACTERS", P_ACCT, getp(base, P_ACCT)[:5] + "#*" + getp(base, P_ACCT)[5:], "Account identifier contains characters outside the permitted set", B_PLAT)]:
         neg(cc, cname, rail, base, conf, sc, path, v, why, basis, extra=extra)
 
@@ -81,7 +81,7 @@ def iban_cases(cc, cname, rail):
           B_SCHEME if sepa else B_PLAT, path=("CdtrAcct", "Id", "Othr"))
         b = copy.deepcopy(base); setp(b, P_IBAN, DEL); setp(b, P_OTHR, {"Id": bban, "SchmeNm": {"Cd": "BBAN"}})
         RECORDS[-1]["beneficiary"] = b
-    N("ACCOUNT_MISSING", DEL, "Creditor account is missing", B_CBPR, path=("CdtrAcct",))
+    N("ACCOUNT_MISSING", DEL, "Creditor account is missing (optional in the schema, needed to pay a bank account)", B_PLAT, path=("CdtrAcct",))
     if rail == "wire":
         bic_negs(cc, cname, rail, base, conf, ex)
         neg(cc, cname, rail, base, conf, "AGENT_MISSING", ("CdtrAgt",), DEL,
@@ -130,7 +130,7 @@ def local_cases(cc, cname, rail):
     N("ACCOUNT_TOO_LONG", P_ACCT, a + digits(s["amax"] + 1 - len(a)), f"{nm} for {cc} must be {rng} digits; {s['amax']+1} supplied", B_SCHEME)
     N("ACCOUNT_NON_NUMERIC", P_ACCT, a[:2] + "X" + a[3:], f"{nm} for {cc} must be numeric", B_SCHEME)
     N("ACCOUNT_FORMATTED_WITH_SEPARATORS", P_ACCT, a[:3] + "-" + a[3:], f"{nm} contains a separator; digits only expected", B_SCHEME)
-    N("ACCOUNT_MISSING", ("CdtrAcct",), DEL, "Creditor account is missing", B_CBPR)
+    N("ACCOUNT_MISSING", ("CdtrAcct",), DEL, "Creditor account is missing (optional in the schema, needed to pay a bank account)", B_PLAT)
     if s["clr"]:
         m = s["mmb"]; code = s["clr"][1]
         N("CLEARING_CODE_TOO_SHORT", P_MMB, m[:-1], f"{code} member ID must be {len(m)} characters; {len(m)-1} supplied", B_SCHEME)

@@ -45,7 +45,7 @@ replace it with your own top corridors.
 | `config/policy.yaml` | Platform policy: decisions and reason codes for everything standards do not decide |
 | `config/corridors.yaml` | What each rail supports (currencies, sender and beneficiary types, amount tiers), where a rail is unavailable, and pairwise or full coverage |
 | `config/origins.yaml` | Origin countries, their funding currencies and banks, correspondent banks, and the generator's "today" |
-| `schemas/` | Official ISO 20022 XSDs for pain.001.001.09 and pacs.008.001.08 |
+| `schemas/` | Official ISO 20022 XSDs for pain.001.001.09, pacs.008.001.08 and head.001.001.02 |
 | `reference/banks.json` | Real banks (name and BIC) used in positive cases, up to 6 per country |
 | `reference/watchlist.json` | Invented watchlist for screening tests |
 | `directory/` | Optional: your own bank directory extract (see `directory/README.md`) |
@@ -76,7 +76,7 @@ exercised on every rail. Identification cases run on wire everywhere and on bank
 - `tier`: `smoke`, `standard` or `full`
 - `destination_country`, `country_name`, `currency`, `rail`
 - `archetype`: the class of rules the destination and rail fall under (see below)
-- `axis`: what is being validated: `account_and_agent`, `party`, `identification`, `card`, `wallet`, `alias`, `name_match` or `screening` (payment cases add `payment`, `corridor`, `cross_boundary` and `lifecycle`)
+- `axis`: what is being validated: `account_and_agent`, `party`, `identification`, `card`, `wallet`, `alias`, `name_match` or `screening` (payment cases add `payment`, `corridor`, `cross_boundary`, `header` and `lifecycle`)
 - `beneficiary_type`: `individual` or `business`
 - `scenario`: what the case exercises, e.g. `IBAN_CHECK_DIGITS_INVALID`
 - `expected_result`: `PASS`, `FAIL`, or `WARN` (accepted only after the payer confirms, e.g. a close name match)
@@ -266,11 +266,29 @@ Public holidays are not currency settlement calendars, and rail cut-off times ar
 `--xml pain.001` and `--xml pacs.008` write one message per payment case to `output/xml/`. Negative cases are
 written as they are, so an invalid case gives an invalid message. pacs.008 is written for the wire rail only.
 
+`--app-header` wraps each pacs.008 with its Business Application Header (head.001.001.02): sender and receiver
+BIC, business message ID, message definition, business service and creation date. Header cases (`axis: header`)
+cover a message ID that differs from the group header, the wrong message definition, a sender that is not the
+instructing agent, a creation date without an offset, an invalid sender BIC and a missing receiver.
+
 The test suite validates against the official XSDs in `schemas/`:
 
-- every valid payment forms a schema-valid pain.001, and every valid wire payment a schema-valid pacs.008;
-- a case is tagged `ISO 20022 schema` if, and only if, its pain.001 fails schema validation. This holds for every
+- every valid payment forms a schema-valid pain.001, and every valid wire payment a schema-valid pacs.008 and
+  application header;
+- a case is tagged `ISO 20022 schema` if, and only if, its message fails schema validation. This holds for every
   payment case and for the beneficiary cases in the standard tier (each wrapped in a fixed valid payment).
+
+### Usage rules beyond the schema
+
+Cross-border rejections often come from usage guidelines, which a schema cannot express. `testdatagen/rules.py`
+encodes a subset of well-known CBPR+ rules: UETR mandatory, charge bearer limited to DEBT, CRED or SHAR, payer
+and beneficiary names present, town and country in their own elements, at most two address lines in a hybrid
+address, no symbols or pictographs in names and addresses, beneficiary bank identified, amount decimals within the
+currency's precision, and the links between the header and the message it carries.
+
+A test checks that every wire case tagged `CBPR+ usage guideline` breaks at least one of these rules and that no
+clean valid wire case breaks any. **This is the project's own encoding, not the official CBPR+ validation**, which
+Swift publishes through MyStandards without a free machine-readable rule set. Treat it as a floor.
 
 ## Policy and reason codes
 

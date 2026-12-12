@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import build, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, screening, tiers, xmlout
+from testdatagen import build, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -180,6 +180,8 @@ def test_policy_file_drives_the_outcome():
 
 SCHEMA = "ISO 20022 schema"
 def _pain001_valid(r):
+    if r["axis"] == "header":      # a header case is judged on its application header
+        return xmlout.is_valid("head.001", xmlout.to_xml("head.001", instruction.app_header(r)))
     return xmlout.is_valid("pain.001", xmlout.to_xml("pain.001", instruction.pain001(r)))
 
 def test_beneficiary_schema_tags_agree_with_the_official_xsd(records):
@@ -397,3 +399,31 @@ def test_policy_governance_gate():
     r = policy.apply([{"scenario": "D", "rule_basis": "Platform policy - verify", "destination_country": "DE", "expected_result": "FAIL",
                        "failure_reason": "x", "failed_field": "y", "notes": "", "axis": "payment"}], bad)[0]
     assert r["policy"]["owner"] == "Ops" and r["policy"]["review_by"] == "2027-06-30" and r["rule_basis"] == "Platform policy"
+
+CBPR = "CBPR+ usage guideline"
+def test_cbpr_tags_agree_with_the_encoded_usage_rules(records, payments):
+    """On the wire rail: a clean valid case breaks no encoded rule, and every case tagged as a CBPR+ failure breaks at least one."""
+    seen = set()
+    for r in tiers.select(records, "standard") + payments:
+        if r["rail"] != "wire" or r["axis"] == "header": continue
+        broken = rules.check(r)
+        if r["rule_basis"] == CBPR:
+            assert broken, (r["test_id"], r["scenario"]); seen.add(r["scenario"])
+        elif r["expected_result"] == "PASS" and "policy" not in r:
+            assert not broken, (r["test_id"], broken)
+    assert {"TOWN_MISSING", "ADDRESS_UNSTRUCTURED_ONLY", "ADDRESS_THREE_LINES_IN_HYBRID", "UETR_MISSING", "CHARGE_BEARER_SLEV_ON_CROSS_BORDER"} <= seen
+
+def test_application_header(payments):
+    ok = [r for r in payments if r["scenario"] == "VALID_PAYMENT" and r["rail"] == "wire"][:300]
+    for r in ok:
+        assert xmlout.errors("head.001", xmlout.to_xml("head.001", instruction.app_header(r))) == [], r["test_id"]
+        assert rules.check_header(r) == [], r["test_id"]
+    hdr = [r for r in payments if r["axis"] == "header"]
+    assert len({r["scenario"] for r in hdr}) == 6
+    for r in hdr:
+        if r["rule_basis"] == CBPR: assert rules.check_header(r), r["test_id"]
+    r = ok[0]
+    env = xmlout.envelope(xmlout.to_xml("head.001", instruction.app_header(r)), xmlout.to_xml("pacs.008", instruction.pacs008(r)))
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(env.encode())
+    assert [c.tag.split("}")[1] for c in root] == ["AppHdr", "Document"]

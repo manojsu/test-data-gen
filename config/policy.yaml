@@ -25,6 +25,7 @@ restricted:
 rules:
   # account and beneficiary bank
   ACCOUNT_SPECIAL_CHARACTERS:        {decision: reject, reason_code: AC01}
+  ACCOUNT_MISSING:                   {decision: reject, reason_code: AC01}
   BBAN_SUPPLIED_INSTEAD_OF_IBAN:     {decision: reject, reason_code: AC01}
   IBAN_COUNTRY_MISMATCH:             {decision: reject, reason_code: AC01}
   BIC_COUNTRY_MISMATCH:              {decision: reject, reason_code: RC01}

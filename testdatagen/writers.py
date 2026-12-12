@@ -64,14 +64,20 @@ def write_corridors(out, payments):
                         c["archetype"], "yes" if c["PASS"] else "no", c["PASS"], c["FAIL"]])
     return len(cor)
 
-def write_xml(out, records, kinds):
-    """One file per record and message type. pacs.008 is written for the wire rail only."""
+def write_xml(out, records, kinds, app_header=False):
+    """
+    One file per record and message type. pacs.008 is written for the wire rail only; with app_header it is
+    wrapped in a business message together with its head.001 application header.
+    """
     from . import instruction, xmlout
     n = 0
     for kind in kinds:
-        d = os.path.join(out, "xml", kind); os.makedirs(d, exist_ok=True)
+        wrap = app_header and kind == "pacs.008"
+        d = os.path.join(out, "xml", kind + (".with-header" if wrap else "")); os.makedirs(d, exist_ok=True)
         for r in records:
             if kind == "pacs.008" and r["rail"] != "wire": continue
+            text = xmlout.to_xml(kind, instruction.BUILDERS[kind](r))
+            if wrap: text = xmlout.envelope(xmlout.to_xml("head.001", instruction.app_header(r)), text)
             with open(os.path.join(d, r["test_id"] + ".xml"), "w", encoding="utf-8") as f:
-                f.write(xmlout.to_xml(kind, instruction.BUILDERS[kind](r))); n += 1
+                f.write(text); n += 1
     return n

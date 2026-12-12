@@ -12,7 +12,8 @@ import xml.etree.ElementTree as ET
 import xmlschema
 from .core import ROOT
 
-SCHEMA_FILES = {"pain.001": "pain.001.001.09.xsd", "pacs.008": "pacs.008.001.08.xsd"}
+SCHEMA_FILES = {"pain.001": "pain.001.001.09.xsd", "pacs.008": "pacs.008.001.08.xsd", "head.001": "head.001.001.02.xsd"}
+ROOT_ELEMENT = {"head.001": "AppHdr"}
 _schemas = {}
 def schema(kind):
     if kind not in _schemas:
@@ -42,11 +43,19 @@ def to_xml(kind, document):
     """document: the content of <Document>, e.g. {"CstmrCdtTrfInitn": {...}}. Returns XML text."""
     sch = schema(kind); ns = sch.target_namespace
     ET.register_namespace("", ns)
-    root = ET.Element(f"{{{ns}}}Document")
-    decl = sch.elements["Document"]; order = {e.local_name: e for e in decl.type.content.iter_elements()}
-    for k, v in document.items(): _emit(root, k, order.get(k), v, ns)
+    name = ROOT_ELEMENT.get(kind, "Document")
+    root = ET.Element(f"{{{ns}}}{name}")
+    decl = sch.elements[name]; order = {e.local_name: (i, e) for i, e in enumerate(decl.type.content.iter_elements())}
+    for k in sorted(document, key=lambda k: order.get(k, (10 ** 6, None))[0]):
+        _emit(root, k, order.get(k, (0, None))[1], document[k], ns)
     ET.indent(root, space="  ")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+def envelope(header_xml, document_xml):
+    """Business message: application header and document side by side. The wrapper element follows Swift's convention; rename it for your channel."""
+    strip = lambda x: x.split("?>", 1)[1].strip()
+    body = "\n".join("  " + line for part in (strip(header_xml), strip(document_xml)) for line in part.splitlines())
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<BizMsgEnvlp>\n' + body + "\n</BizMsgEnvlp>\n"
 
 def errors(kind, xml_text):
     """Schema validation errors as short strings; empty when the message is valid."""
