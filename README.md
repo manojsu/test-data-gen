@@ -33,6 +33,7 @@ replace it with your own top corridors.
 |---|---|
 | `testdatagen/` | The generator package: `refdata`, `identifiers`, `schemes`, `cases/` (one module per validation axis), `tiers`, `writers`, `cli` |
 | `config/tiers.json` | Priority destinations for the standard tier |
+| `config/policy.yaml` | Platform policy: decisions and reason codes for everything standards do not decide |
 | `reference/banks.json` | Real banks (name and BIC) used in positive cases, up to 6 per country |
 | `build_reference.py` | Rebuilds `reference/banks.json` from the source snapshot |
 | `tests/` | Self-checks, run in CI on every push |
@@ -44,10 +45,10 @@ replace it with your own top corridors.
 
 | Rail | Positive | Negative | Warning |
 |---|---|---|---|
-| wire | 2,894 | 11,389 | 0 |
-| bank_account | 2,067 | 6,335 | 218 |
-| card | 1,209 | 4,354 | 0 |
-| wallet | 964 | 4,809 | 0 |
+| wire | 3,136 | 11,147 | 0 |
+| bank_account | 2,144 | 6,258 | 218 |
+| card | 1,281 | 4,282 | 0 |
+| wallet | 1,040 | 4,733 | 0 |
 
 Validation axes: account and beneficiary bank, party (name, address, currency), identification (individual
 versus business), card, wallet, alias and name match. Party cases run on the wire rail for every country, on all
@@ -64,10 +65,13 @@ exercised on every rail. Identification cases run on wire everywhere and on bank
 - `beneficiary_type`: `individual` or `business`
 - `scenario`: what the case exercises, e.g. `IBAN_CHECK_DIGITS_INVALID`
 - `expected_result`: `PASS`, `FAIL`, or `WARN` (accepted only after the payer confirms, e.g. a close name match)
+- `expected_reason_code`, `expected_reason_name`: the ISO 20022 status reason code expected on rejection, e.g. `AC01`
+- `rejection_stage`: where the rejection is expected: `schema`, `business_validation`, `policy` or `name_check`
 - `failure_reason`: plain-language reason (negative cases)
 - `failed_field`: ISO element path, e.g. `CdtrAcct/Id/IBAN`
 - `rule_basis`: where the rule comes from (see below)
 - `confidence`: `high`, `medium` or `generic` (see below)
+- `policy`: for policy-dependent cases, the rule that decided the outcome and whether you have confirmed it
 - `notes`, plus `bank_reference` / `card_network` / `wallet_provider` / `name_match` where relevant
 - `beneficiary`: `Cdtr`, `CdtrAcct`, `CdtrAgt` blocks using pain.001 / pacs.008 element names
 
@@ -102,9 +106,29 @@ exercised on every rail. Identification cases run on wire everywhere and on bank
 | ISO 17442 (LEI) | LEI check digits |
 | Alias scheme rule | Key format of an alias scheme (Pix, UPI ...) |
 | Name-matching scheme (CoP/VoP) | Outcome a payee-verification service would typically return |
-| Platform policy - verify | Depends on your corridor or compliance rules; confirm the expected result |
+| Platform policy - verify | Decided by `config/policy.yaml`, using a default you have not yet confirmed |
+| Platform policy | Decided by `config/policy.yaml`, using a rule you marked `confirmed: true` |
 
-About 3,700 negative cases are `Platform policy - verify`. Treat their expected result as a proposal.
+## Policy and reason codes
+
+Standards do not decide everything. About 5,700 cases depend on how your platform behaves: whether a business
+may be paid to a card, whether a beneficiary may live outside the destination country, which destinations are
+served. `config/policy.yaml` resolves each of them to reject, accept or warn:
+
+- `rules` maps a scenario (wildcards allowed) to a decision and the reason code to expect.
+- `overrides` adjusts a rule for particular rails, archetypes, countries or beneficiary types.
+- `restricted_destinations` lists the destinations the platform does not serve. Every case for them expects
+  rejection with `RR04`.
+- `reason_codes` replaces the generator's default reason code for any scenario.
+
+The shipped values are defaults, not your platform's confirmed behaviour. Mark a rule `confirmed: true` once you
+have checked it; until then the record says `Platform policy - verify`. A platform-policy scenario with no rule
+stops the build, so nothing is left undecided.
+
+Every rejected case carries an expected ISO 20022 status reason code (`ExternalStatusReason1Code`). The mapping
+in `testdatagen/reasons.py` is a best reading of the code definitions; platforms differ, so override where
+yours does. Schema failures are often rejected before business validation with a schema error instead, which is
+what `rejection_stage: schema` signals.
 
 ## Individual and business beneficiaries
 
@@ -180,7 +204,9 @@ those expectations are typical, not guaranteed. UK cases carry the CoP response 
    proprietary scheme `PAN`. Wallets and aliases use `CdtrAcct/Prxy`. Remap if your schema differs.
 3. **Synthetic numbers can collide with real ones.** PANs, IBANs and phone numbers are random but format-valid.
    Use only in non-production environments.
-4. **Restricted destinations** (KP, IR, CU, SY) carry a note; expected results depend on your compliance policy.
+4. **Restricted destinations** come from `restricted_destinations` in `config/policy.yaml` (default KP, IR, CU, SY).
+   Every case for them expects rejection. Keep the list in step with your compliance rules; regional and
+   sectoral sanctions are not modelled.
 5. **Not covered:** sanctions name screening, duplicate-beneficiary checks, source-country rules, per-partner
    mandatory fields (purpose codes, relationship to sender).
 

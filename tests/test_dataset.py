@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import build, tiers
+from testdatagen import build, policy, reasons, tiers
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIC = re.compile(r"^[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$")
@@ -72,7 +72,7 @@ def test_positive_parties_meet_cbpr_minimum(positives):
     for r in positives:
         c = r["beneficiary"]["Cdtr"]
         assert c.get("Nm") and len(c["Nm"]) <= 140, r["test_id"]
-        assert g(c, "PstlAdr", "TwnNm") and g(c, "PstlAdr", "Ctry") == r["destination_country"], r["test_id"]
+        assert g(c, "PstlAdr", "TwnNm") and re.fullmatch("[A-Z]{2}", g(c, "PstlAdr", "Ctry") or ""), r["test_id"]
 
 def test_identification_block_matches_beneficiary_type(positives):
     for r in positives:
@@ -136,3 +136,34 @@ def test_name_match_vectors(records):
     for r in nm:
         assert r["expected_result"] == want[r["name_match"]["expected_outcome"]]
         assert r["beneficiary"]["Cdtr"]["Nm"] == r["name_match"]["supplied_name"]
+
+def test_every_failure_has_a_known_reason_code(records):
+    for r in records:
+        if r["expected_result"] == "FAIL":
+            assert r["expected_reason_code"] in reasons.CODES and r["expected_reason_code"] != "NARR", r["test_id"]
+            assert r["rejection_stage"] in ("schema", "business_validation", "policy", "name_check"), r["test_id"]
+        else:
+            assert r["expected_reason_code"] == "", r["test_id"]
+
+def test_policy_cases_are_resolved_by_an_explicit_rule(records):
+    pol = [r for r in records if r["rule_basis"].startswith("Platform policy")]
+    assert pol
+    for r in pol:
+        assert r["policy"]["rule"] and r["policy"]["decision"] in ("reject", "accept", "warn"), r["test_id"]
+
+def test_restricted_destinations_always_expect_rejection(records):
+    restricted = set(policy.load()["restricted_destinations"])
+    hit = [r for r in records if r["destination_country"] in restricted]
+    assert hit and all(r["expected_result"] == "FAIL" for r in hit)
+    assert all(r["expected_reason_code"] for r in hit)
+
+def test_policy_file_drives_the_outcome():
+    base = {"scenario": "BIC_COUNTRY_MISMATCH", "rule_basis": "Platform policy - verify", "destination_country": "DE", "archetype": "IBAN_SEPA",
+            "rail": "wire", "axis": "account_and_agent", "expected_result": "FAIL", "failure_reason": "x", "failed_field": "y", "notes": ""}
+    reject = policy.apply([dict(base)], {"rules": {"BIC_COUNTRY_MISMATCH": {"decision": "reject", "reason_code": "RC01", "confirmed": True}}})[0]
+    assert (reject["expected_result"], reject["expected_reason_code"], reject["rule_basis"]) == ("FAIL", "RC01", "Platform policy")
+    accept = policy.apply([dict(base)], {"rules": {"BIC_*": {"decision": "reject"}},
+                                         "overrides": [{"when": {"archetype": ["IBAN_SEPA"]}, "rules": {"BIC_COUNTRY_MISMATCH": {"decision": "accept"}}}]})[0]
+    assert accept["expected_result"] == "PASS" and accept["expected_reason_code"] == "" and accept["failure_reason"] == ""
+    with pytest.raises(KeyError):
+        policy.apply([dict(base)], {"rules": {}})

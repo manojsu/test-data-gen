@@ -3,7 +3,8 @@ from .core import *
 EXCLUDE = {"AQ": "no resident banking", "BV": "uninhabited", "HM": "uninhabited",
            "GS": "no resident banking", "UM": "no resident banking", "TF": "no resident banking",
            "IO": "no civilian banking", "PN": "no banking infrastructure"}
-RESTRICTED = {"KP", "IR", "CU", "SY"}
+from . import policy as _policy
+RESTRICTED = set(_policy.load().get("restricted_destinations") or [])   # maintained in config/policy.yaml
 IBAN_PARENT = {c: "FR" for c in "GF GP MQ RE YT NC PF PM WF BL MF".split()}
 IBAN_PARENT.update({"IM": "GB", "JE": "GB", "GG": "GB", "AX": "FI"})
 IBAN_OFFICIAL = set("""AD AE AL AT AZ BA BE BG BH BI BR BY CH CR CY CZ DE DJ DK DO EE EG ES FI FK FO FR GB GE GI GL

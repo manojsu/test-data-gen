@@ -10,7 +10,7 @@ from .cases.party import party_cases
 from .cases.identification import type_cases
 from .cases.alias import alias_cases
 from .cases.namematch import name_match_cases
-from . import tiers
+from . import tiers, policy
 
 BANK_RAILS = ("wire", "bank_account")
 
@@ -56,9 +56,12 @@ def build(seed_value):
         name_match_cases(cc, cname, ind["beneficiary"], co["beneficiary"], ind["confidence"])
     for r in RECORDS:
         r.setdefault("archetype", archetype(r["destination_country"], r["rail"]))
+    policy.apply(RECORDS)
     tiers.assign(RECORDS)
     # stable, readable key order
-    lead = ["test_id", "tier", "destination_country", "country_name", "currency", "rail", "archetype", "axis", "beneficiary_type"]
+    lead = ["test_id", "tier", "destination_country", "country_name", "currency", "rail", "archetype", "axis", "beneficiary_type", "scenario",
+            "expected_result", "expected_reason_code", "expected_reason_name", "rejection_stage", "failure_reason", "failed_field", "rule_basis"]
+    tail = ["beneficiary"]
     for i, r in enumerate(RECORDS):
-        RECORDS[i] = {**{k: r[k] for k in lead}, **{k: v for k, v in r.items() if k not in lead}}
+        RECORDS[i] = {**{k: r[k] for k in lead}, **{k: v for k, v in r.items() if k not in lead + tail}, **{k: r[k] for k in tail}}
     return RECORDS
