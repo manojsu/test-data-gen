@@ -26,6 +26,13 @@ CODES = {
 
 # (axis or None, scenario pattern, code); first match wins.
 RULES = [
+ ("cross_boundary", r"PURPOSE", "FF07"),
+ ("cross_boundary", r"ADDRESS", "BE04"),
+ ("cross_boundary", r"IDENTIFICATION", "BE17"),
+ ("cross_boundary", r"CHARGES", "BE19"),
+ ("cross_boundary", r"CURRENCY_DIFFERS", "AM03"),
+ ("cross_boundary", r"QUOTE|RATE", "AM09"),
+ ("cross_boundary", r".", "AM12"),
  ("screening", r".", "RR04"),
  ("lifecycle", r"DUPLICATE", "DUPL"),
  ("corridor", r"AMOUNT_TIER", "AM02"),

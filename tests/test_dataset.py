@@ -369,3 +369,31 @@ def test_materialize_skips_public_holidays():
     assert mat.resolve_date("today-10d", datetime.date(2027, 3, 10), cal) == "2027-02-28"
     assert mat.resolve_date("today as %m/%d/%Y", datetime.date(2027, 3, 10), cal) == "03/10/2027"
     assert mat.resolve_date("literal", datetime.date(2027, 3, 10), cal) is None
+
+def test_cross_boundary_cases(payments):
+    xb = [r for r in payments if r["axis"] == "cross_boundary"]
+    names = {r["scenario"] for r in xb}
+    assert {"XB_LARGE_AMOUNT_MINIMUM_ADDRESS", "XB_SMALL_AMOUNT_MINIMUM_ADDRESS", "XB_SALARY_PURPOSE_TO_BUSINESS",
+            "XB_VALID_SEND_EXACT_EQUIVALENT_AMOUNT", "XB_BOTH_INSTRUCTED_AND_EQUIVALENT_AMOUNT", "XB_PAYER_BEARS_ALL_CHARGES_TO_EEA"} <= names
+    for r in xb:
+        b = r["beneficiary"]["Cdtr"]; pay = r["payment"]
+        if r["scenario"] in ("XB_SMALL_AMOUNT_MINIMUM_ADDRESS", "XB_LARGE_AMOUNT_MINIMUM_ADDRESS"):
+            assert set(b["PstlAdr"]) == {"TwnNm", "Ctry"}                 # same beneficiary data, only the amount differs
+        if r["scenario"] == "XB_VALID_SEND_EXACT_EQUIVALENT_AMOUNT":
+            assert "InstdAmt" not in pay and pay["EqvtAmt"]["Amt"]["Ccy"] == r["source_currency"] and pay["EqvtAmt"]["CcyOfTrf"] == r["target_currency"]
+        if r["scenario"] == "XB_PAYER_BEARS_ALL_CHARGES_TO_EEA": assert r["archetype"] == "IBAN_SEPA"
+    small = next(r for r in xb if r["scenario"] == "XB_SMALL_AMOUNT_MINIMUM_ADDRESS")
+    large = next(r for r in xb if r["scenario"] == "XB_LARGE_AMOUNT_MINIMUM_ADDRESS" and r["destination_country"] == small["destination_country"])
+    assert small["expected_result"] == "PASS" and large["expected_result"] == "FAIL"
+
+def test_policy_governance_gate():
+    assert policy.governance_problems() == []                             # the shipped file must pass its own gate
+    today = datetime.date(2027, 1, 1)
+    bad = {"rules": {"A": {"decision": "reject", "confirmed": True}, "B": {"decision": "accept", "confirmed": True, "owner": "Ops", "review_by": "2026-06-30"},
+                     "C": {"decision": "reject"}, "D": {"decision": "reject", "confirmed": True, "owner": "Ops", "review_by": "2027-06-30"}},
+           "governance": {"max_unconfirmed_rules": 0}}
+    problems = policy.governance_problems(bad, today)
+    assert len(problems) == 4 and any("no owner" in p for p in problems) and any("review was due" in p for p in problems) and any("above the limit" in p for p in problems)
+    r = policy.apply([{"scenario": "D", "rule_basis": "Platform policy - verify", "destination_country": "DE", "expected_result": "FAIL",
+                       "failure_reason": "x", "failed_field": "y", "notes": "", "axis": "payment"}], bad)[0]
+    assert r["policy"]["owner"] == "Ops" and r["policy"]["review_by"] == "2027-06-30" and r["rule_basis"] == "Platform policy"

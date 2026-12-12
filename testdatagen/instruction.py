@@ -13,8 +13,9 @@ WRAPPER = {
 }
 
 def _txn(payment, beneficiary):
-    t = {"PmtId": payment.get("PmtId"), "Amt": {"InstdAmt": payment["InstdAmt"]} if "InstdAmt" in payment else None}
-    for k in ("IntrmyAgt1", "Purp", "RmtInf", "RgltryRptg"):
+    amt = {k: payment[k] for k in ("InstdAmt", "EqvtAmt") if k in payment}
+    t = {"PmtId": payment.get("PmtId"), "Amt": amt or None}
+    for k in ("XchgRateInf", "IntrmyAgt1", "Purp", "RmtInf", "RgltryRptg"):
         if k in payment: t[k] = payment[k]
     for k in ("CdtrAgt", "Cdtr", "CdtrAcct"):
         if k in beneficiary: t[k] = beneficiary[k]

@@ -6,6 +6,13 @@
 # against your platform, add "confirmed: true" to it; the record's rule_basis then drops the "- verify" suffix.
 #
 # Rule names are scenario names; * is a wildcard. An exact name wins over a wildcard.
+#
+# Governance. Besides "confirmed", a rule may record who owns it and where it comes from:
+#     BIC_MISSING: {decision: reject, reason_code: RC04, confirmed: true, owner: "Payments Product",
+#                   source_ref: "Wire onboarding spec 4.2", review_by: "2027-06-30"}
+# The test suite fails if a confirmed rule has no owner or review date, or if its review date has passed.
+governance:
+  max_unconfirmed_rules: null      # set a number to make the test suite fail while more rules than this are unconfirmed
 
 # Destinations the platform does not serve. Every case for these expects rejection.
 # Keep this in step with your compliance list. Regional sanctions (for example parts of Ukraine) and sectoral
@@ -59,6 +66,17 @@ rules:
   DEBTOR_ADDRESS_MISSING:            {decision: reject, reason_code: BE07}
   INTERMEDIARY_SAME_AS_CREDITOR_AGENT:      {decision: reject, reason_code: RC11}
   INTERMEDIARY_MISSING_FOR_THIRD_CURRENCY:  {decision: accept}   # assumed that the platform chooses the route
+  # cross-boundary: a payment detail meeting a beneficiary detail
+  XB_LARGE_AMOUNT_MINIMUM_ADDRESS:                    {decision: reject, reason_code: BE04}
+  XB_LARGE_AMOUNT_INDIVIDUAL_WITHOUT_IDENTIFICATION:  {decision: reject, reason_code: BE17}
+  XB_LARGE_AMOUNT_WITHOUT_PURPOSE:                    {decision: reject, reason_code: FF07}
+  XB_SALARY_PURPOSE_TO_BUSINESS:                      {decision: reject, reason_code: FF07}
+  XB_SUPPLIER_PURPOSE_TO_INDIVIDUAL:                  {decision: reject, reason_code: FF07}
+  XB_INTRA_COMPANY_PURPOSE_BETWEEN_INDIVIDUALS:       {decision: reject, reason_code: FF07}
+  XB_PAYMENT_CURRENCY_DIFFERS_FROM_ACCOUNT_CURRENCY:  {decision: accept}   # assumed converted on receipt
+  XB_PAYER_BEARS_ALL_CHARGES_TO_EEA:                  {decision: accept}   # the shared-charges rule binds payments within the EEA, not ones from Canada
+  XB_AGREED_RATE_WITHOUT_CONTRACT:                    {decision: reject, reason_code: AM09}
+  XB_AGREED_RATE_QUOTE_EXPIRED:                       {decision: reject, reason_code: AM09}
   # corridors
   AMOUNT_TIER_NOT_SUPPORTED_ON_RAIL:        {decision: reject, reason_code: AM02}
   TARGET_CURRENCY_NOT_SUPPORTED_ON_RAIL:    {decision: reject, reason_code: AM03}

@@ -34,6 +34,30 @@ def resolve(policy, r):
             if r2: name, rule = n2, {**(rule or {}), **r2}
     return name, rule
 
+def all_rules(policy=None):
+    """Every rule in the file, base rules and overrides, as (name, rule, where)."""
+    policy = policy or load()
+    out = [(k, v, "rules") for k, v in (policy.get("rules") or {}).items()]
+    for i, ov in enumerate(policy.get("overrides") or []):
+        out += [(k, v, f"override {i + 1}") for k, v in (ov.get("rules") or {}).items()]
+    if policy.get("restricted"): out.append(("restricted_destinations", policy["restricted"], "restricted"))
+    return out
+
+def governance_problems(policy=None, today=None):
+    """Problems a release gate should stop on: confirmed rules without an owner or review date, expired reviews, too many unconfirmed."""
+    import datetime
+    policy = policy or load(); today = today or datetime.date.today(); out = []
+    rules = all_rules(policy)
+    for name, rule, where in rules:
+        if not rule.get("confirmed"): continue
+        if not rule.get("owner"): out.append(f"{name} ({where}): confirmed but has no owner")
+        if not rule.get("review_by"): out.append(f"{name} ({where}): confirmed but has no review_by date")
+        elif datetime.date.fromisoformat(str(rule["review_by"])) < today: out.append(f"{name} ({where}): review was due {rule['review_by']}")
+    limit = (policy.get("governance") or {}).get("max_unconfirmed_rules")
+    unconfirmed = sum(1 for _, r, _ in rules if not r.get("confirmed"))
+    if limit is not None and unconfirmed > limit: out.append(f"{unconfirmed} unconfirmed rules, above the limit of {limit}")
+    return out
+
 def stage(basis):
     if basis.startswith("Sanctions screening"): return "screening"
     return "schema" if basis == B_SCHEMA else "policy" if basis.startswith(PLATFORM) else "name_check" if basis == B_NAME else "business_validation"
@@ -51,7 +75,8 @@ def apply(records, policy=None):
                 raise KeyError(f"config/policy.yaml has no rule for platform-policy scenario {r['scenario']}")
             r["expected_result"] = RESULT[rule["decision"]]
             r["rule_basis"] = PLATFORM if rule.get("confirmed") else B_PLAT
-            r["policy"] = {"rule": name, "decision": rule["decision"], "confirmed": bool(rule.get("confirmed"))}
+            r["policy"] = {"rule": name, "decision": rule["decision"], "confirmed": bool(rule.get("confirmed")),
+                           **{k: str(rule[k]) for k in ("owner", "source_ref", "review_by") if rule.get(k)}}
             if rule["decision"] == "accept":
                 r["notes"] = (f"Accepted by policy rule {name}. " + (r["failure_reason"] + ". " if r["failure_reason"] else "") + r["notes"]).strip()
                 r["failure_reason"] = r["failed_field"] = ""

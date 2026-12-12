@@ -9,7 +9,7 @@ import datetime
 import yaml
 from .core import *
 from .refdata import POOLS, STREETS, postcode
-from . import lifecycle, screening
+from . import lifecycle, screening, crossboundary
 
 ZERO_DECIMAL = set("BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF".split())
 THREE_DECIMAL = set("BHD IQD JOD KWD LYD OMR TND".split())
@@ -228,6 +228,8 @@ def build(bases, archetype_of, priority):
                     scope("payment", oc, cc, rail, *c.values())
                     pay = new_payment(oc, c["source"], cc, c["target"], rail, c["sender"], ctx["beneficiary_type"], c["tier"], c["charge"])
                     ben = copy.deepcopy(rec_["beneficiary"])
+                    if c["tier"] == "large" and ctx["beneficiary_type"] == "individual":
+                        crossboundary.add_birth_details(ben, cc)      # large payments to a person carry identification, so they satisfy the stricter rule
                     if cc == oc:
                         prec(ctx, "DOMESTIC_PAYMENT_SAME_COUNTRY", pay, ben, "FAIL", f"Destination {cc} is the origin country: not a cross-border payment",
                              "PmtInf/CdtTrfTxInf/Cdtr/PstlAdr/Ctry", B_PLAT)["axis"] = "corridor"
@@ -239,4 +241,6 @@ def build(bases, archetype_of, priority):
                         if cc in pri and rail == "wire":
                             lifecycle.cases(ctx, pay, ben, prec)
                             screening.payment_cases(ctx, pay, ben, prec)
+                            scope("payment", oc, cc, "cross_boundary")
+                            crossboundary.cases(ctx, pay, ind["beneficiary"], (co or ind)["beneficiary"], prec, amount, decimals)
     return PAYMENTS

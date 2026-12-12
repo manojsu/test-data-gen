@@ -76,7 +76,7 @@ exercised on every rail. Identification cases run on wire everywhere and on bank
 - `tier`: `smoke`, `standard` or `full`
 - `destination_country`, `country_name`, `currency`, `rail`
 - `archetype`: the class of rules the destination and rail fall under (see below)
-- `axis`: what is being validated: `account_and_agent`, `party`, `identification`, `card`, `wallet`, `alias`, `name_match` or `screening` (payment cases add `payment`, `corridor` and `lifecycle`)
+- `axis`: what is being validated: `account_and_agent`, `party`, `identification`, `card`, `wallet`, `alias`, `name_match` or `screening` (payment cases add `payment`, `corridor`, `cross_boundary` and `lifecycle`)
 - `beneficiary_type`: `individual` or `business`
 - `scenario`: what the case exercises, e.g. `IBAN_CHECK_DIGITS_INVALID`
 - `expected_result`: `PASS`, `FAIL`, or `WARN` (accepted only after the payer confirms, e.g. a close name match)
@@ -174,6 +174,23 @@ corridor pair instead of 144). Set `coverage: full` in `config/corridors.yaml` f
 an amount tier the rail does not carry, a target currency the rail does not pay out, a rail not offered to a
 destination, an origin that is switched off, and a payment whose destination is the origin country.
 
+## Cross-boundary cases
+
+Other axes break one thing at a time. Cross-boundary cases (`axis: cross_boundary`, wire rail, priority
+destinations) keep every field valid on its own and make the combination the problem:
+
+| Combination | Cases |
+|---|---|
+| Amount against what is known about the beneficiary | Large payment with only town and country, with no identification, or with no purpose; each paired with a control that passes |
+| Purpose against the parties | Salary paid to a business, supplier payment to an individual, intra-company between individuals |
+| Payment currency against account currency | USD paid to an account held in the local currency |
+| Charges against the corridor | Payer bears all charges on a payment into the EEA |
+| Amount in the funding currency | Send-exact (`EqvtAmt`) valid case; both amount forms at once; same currency on both sides; too many decimals for the funding currency |
+| Exchange rate | Agreed rate with its contract reference; without one; with an expired quote |
+
+Most of these are platform policy and resolve through `config/policy.yaml`. Valid large payments to an individual
+carry date and place of birth, so they stay valid if you keep the stricter rule.
+
 ## Lifecycle
 
 Every payment case carries a `lifecycle` block: the outcome, the status sequence the payer should see, and the
@@ -266,6 +283,10 @@ served. `config/policy.yaml` resolves each of them to reject, accept or warn:
 - `restricted_destinations` lists the destinations the platform does not serve. Every case for them expects
   rejection with `RR04`.
 - `reason_codes` replaces the generator's default reason code for any scenario.
+
+A rule can also record `owner`, `source_ref` and `review_by`. The test suite fails if a confirmed rule lacks an
+owner or review date, if a review date has passed, or (when `governance.max_unconfirmed_rules` is set) while too
+many rules are unconfirmed.
 
 The shipped values are defaults, not your platform's confirmed behaviour. Mark a rule `confirmed: true` once you
 have checked it; until then the record says `Platform policy - verify`. A platform-policy scenario with no rule
