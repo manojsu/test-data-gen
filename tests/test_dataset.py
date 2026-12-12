@@ -210,9 +210,45 @@ def test_payment_amounts_use_the_currency_precision(payments):
 def test_payments_originate_from_enabled_origins_only(payments):
     cfg = paymod.config()["origins"]
     enabled = {k for k, v in cfg.items() if v.get("enabled")}
-    assert {r["origin_country"] for r in payments} == enabled == {"CA"}
-    assert {r["source_currency"] for r in payments if r["scenario"].startswith("VALID_")} == {"CAD", "USD"}
+    assert enabled == {"CA"}
+    assert {r["origin_country"] for r in payments if r["expected_result"] == "PASS"} == enabled
+    assert {r["source_currency"] for r in payments if r["scenario"] == "VALID_PAYMENT"} == {"CAD", "USD"}
+    off = [r for r in payments if r["origin_country"] not in enabled]
+    assert off and all(r["scenario"] == "ORIGIN_NOT_ENABLED" and r["expected_result"] == "FAIL" for r in off)
 
 def test_purpose_of_payment_follows_policy(payments):
     by = {r["destination_country"]: r["expected_result"] for r in payments if r["scenario"] == "PURPOSE_MISSING"}
     assert by["IN"] == "FAIL" and by["AE"] == "FAIL" and by["US"] == "PASS"
+
+def test_all_pairs_covers_every_pair_with_few_rows():
+    import itertools
+    params = {"a": [1, 2], "b": ["x", "y", "z"], "c": [True, False], "d": ["p", "q", "r"]}
+    rows = paymod.all_pairs(params)
+    assert len(rows) < 36 / 2
+    for m, n in itertools.combinations(params, 2):
+        assert {(r[m], r[n]) for r in rows} == set(itertools.product(params[m], params[n]))
+
+def test_wire_corridors_cover_every_pair_of_dimensions(payments):
+    import itertools
+    ok = [r for r in payments if r["scenario"] == "VALID_PAYMENT" and r["rail"] == "wire" and r["destination_country"] == "IN"]
+    dims = ["source_currency", "target_currency", "sender_type", "beneficiary_type", "amount_tier"]
+    for m, n in itertools.combinations(dims, 2):
+        assert len({(r[m], r[n]) for r in ok}) == len({r[m] for r in ok}) * len({r[n] for r in ok}), (m, n)
+    assert {r["payment"]["ChrgBr"] for r in ok} == {"SHAR", "DEBT", "CRED"}
+    for r in ok:   # a USD payment to a non-USD country names a US correspondent
+        assert ("IntrmyAgt1" in r["payment"]) == (r["target_currency"] == "USD")
+
+def test_every_destination_has_a_wire_corridor_unless_restricted(payments):
+    restricted = set(policy.load()["restricted_destinations"])
+    wired = {r["destination_country"] for r in payments if r["rail"] == "wire" and r["expected_result"] == "PASS"}
+    everyone = {r["destination_country"] for r in payments}
+    assert everyone - wired == restricted
+
+def test_corridor_rules_come_from_config(payments):
+    cor = [r for r in payments if r["axis"] == "corridor"]
+    assert {"AMOUNT_TIER_NOT_SUPPORTED_ON_RAIL", "TARGET_CURRENCY_NOT_SUPPORTED_ON_RAIL", "ORIGIN_NOT_ENABLED"} <= {r["scenario"] for r in cor}
+    for r in payments:
+        if r["scenario"] == "VALID_PAYMENT":
+            rc = paymod.corridors()["rails"][r["rail"]]
+            assert r["amount_tier"] in rc["amount_tiers"] and r["beneficiary_type"] in rc["beneficiary_types"], r["test_id"]
+        assert r["corridor"] == f"{r['origin_country']}-{r['source_currency']}>{r['destination_country']}-{r['target_currency']}:{r['rail']}"

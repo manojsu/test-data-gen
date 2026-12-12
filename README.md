@@ -26,9 +26,9 @@ too if you compare data sets across machines.
 
 | Tier | Beneficiary cases | Payment cases | What it holds | When to run |
 |---|---|---|---|---|
-| `smoke` | 669 | 492 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
-| `standard` | 4,224 | 1,445 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
-| `full` | 34,239 | 3,213 | All countries, all rails | Nightly, or when reference data changes |
+| `smoke` | 669 | 550 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
+| `standard` | 4,224 | 2,024 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
+| `full` | 34,239 | 8,893 | All countries, all rails | Nightly, or when reference data changes |
 
 Each record carries the lowest tier it belongs to. The priority list is a starting point for a Canadian sender;
 replace it with your own top corridors.
@@ -40,12 +40,13 @@ replace it with your own top corridors.
 | `testdatagen/` | The generator package: `refdata`, `identifiers`, `schemes`, `cases/` (one module per validation axis), `tiers`, `writers`, `cli` |
 | `config/tiers.json` | Priority destinations for the standard tier |
 | `config/policy.yaml` | Platform policy: decisions and reason codes for everything standards do not decide |
+| `config/corridors.yaml` | What each rail supports (currencies, sender and beneficiary types, amount tiers), where a rail is unavailable, and pairwise or full coverage |
 | `config/origins.yaml` | Origin countries, their funding currencies and banks, correspondent banks, and the generator's "today" |
 | `schemas/` | Official ISO 20022 XSDs for pain.001.001.09 and pacs.008.001.08 |
 | `reference/banks.json` | Real banks (name and BIC) used in positive cases, up to 6 per country |
 | `build_reference.py` | Rebuilds `reference/banks.json` from the source snapshot |
 | `tests/` | Self-checks, run in CI on every push |
-| `output/` | Generated files (not committed): `beneficiaries.json/.csv`, `payments.json/.csv`, `coverage.csv`, `skipped.csv`, and `xml/` when requested |
+| `output/` | Generated files (not committed): `beneficiaries.json/.csv`, `payments.json/.csv`, `corridors.csv`, `coverage.csv`, `skipped.csv`, and `xml/` when requested |
 
 ## Beneficiary cases
 
@@ -149,6 +150,21 @@ the wire rail; the full list runs for the priority destinations.
 Origins are configured in `config/origins.yaml`. Canada is enabled with CAD and USD; the United States is
 defined and switched off, so enabling it is a one-line change.
 
+## Corridors
+
+A corridor is origin country, source currency, destination country, target currency and rail, written
+`CA-USD>IN-USD:wire`. `corridors.csv` lists all 2,721 of them with whether they are supported and how many cases
+each has. Every non-restricted destination has a wire corridor; a test enforces it.
+
+Within a corridor the generator varies sender type, beneficiary type, amount tier and charge bearer. Running every
+combination would multiply the data many times over, so by default it uses **pairwise** selection: the smallest
+set of payments in which every pair of values appears together at least once (about 11 payments for a wire
+corridor pair instead of 144). Set `coverage: full` in `config/corridors.yaml` for the full matrix.
+
+`config/corridors.yaml` states what each rail supports. Payments outside those limits become corridor negatives:
+an amount tier the rail does not carry, a target currency the rail does not pay out, a rail not offered to a
+destination, an origin that is switched off, and a payment whose destination is the origin country.
+
 ## XML and schema validation
 
 `--xml pain.001` and `--xml pacs.008` write one message per payment case to `output/xml/`. Negative cases are
@@ -162,7 +178,7 @@ The test suite validates against the official XSDs in `schemas/`:
 
 ## Policy and reason codes
 
-Standards do not decide everything. About 6,400 cases depend on how your platform behaves: whether a business
+Standards do not decide everything. About 6,700 cases depend on how your platform behaves: whether a business
 may be paid to a card, whether a beneficiary may live outside the destination country, which destinations are
 served. `config/policy.yaml` resolves each of them to reject, accept or warn:
 

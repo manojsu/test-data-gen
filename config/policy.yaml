@@ -59,6 +59,12 @@ rules:
   DEBTOR_ADDRESS_MISSING:            {decision: reject, reason_code: BE07}
   INTERMEDIARY_SAME_AS_CREDITOR_AGENT:      {decision: reject, reason_code: RC11}
   INTERMEDIARY_MISSING_FOR_THIRD_CURRENCY:  {decision: accept}   # assumed that the platform chooses the route
+  # corridors
+  AMOUNT_TIER_NOT_SUPPORTED_ON_RAIL:        {decision: reject, reason_code: AM02}
+  TARGET_CURRENCY_NOT_SUPPORTED_ON_RAIL:    {decision: reject, reason_code: AM03}
+  RAIL_NOT_AVAILABLE_FOR_DESTINATION:       {decision: reject, reason_code: AG03}
+  ORIGIN_NOT_ENABLED:                       {decision: reject, reason_code: AG03}
+  DOMESTIC_PAYMENT_SAME_COUNTRY:            {decision: accept}   # change to reject if the platform is cross-border only
 
 # Exceptions, applied in order after the rule above. "when" matches record fields
 # (rail, archetype, destination_country, beneficiary_type, axis); a list means any of.

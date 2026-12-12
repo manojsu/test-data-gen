@@ -48,6 +48,22 @@ def write_payments(out, payments):
     with open(f"{out}/payments.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=head); w.writeheader(); w.writerows(rows)
 
+def write_corridors(out, payments):
+    """One row per corridor (origin, source currency, destination, target currency, rail) with its case counts."""
+    cor = {}
+    for r in payments:
+        c = cor.setdefault(r["corridor"], {**{k: r[k] for k in ("origin_country", "source_currency", "destination_country", "country_name", "target_currency", "rail", "archetype")},
+                                           "PASS": 0, "FAIL": 0, "WARN": 0})
+        c[r["expected_result"]] += 1
+    with open(f"{out}/corridors.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["corridor", "origin_country", "source_currency", "destination_country", "country_name", "target_currency", "rail", "archetype",
+                    "supported", "positive_cases", "negative_cases"])
+        for k, c in sorted(cor.items()):
+            w.writerow([k, c["origin_country"], c["source_currency"], c["destination_country"], c["country_name"], c["target_currency"], c["rail"],
+                        c["archetype"], "yes" if c["PASS"] else "no", c["PASS"], c["FAIL"]])
+    return len(cor)
+
 def write_xml(out, records, kinds):
     """One file per record and message type. pacs.008 is written for the wire rail only."""
     from . import instruction, xmlout

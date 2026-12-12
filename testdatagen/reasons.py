@@ -26,6 +26,9 @@ CODES = {
 
 # (axis or None, scenario pattern, code); first match wins.
 RULES = [
+ ("corridor", r"AMOUNT_TIER", "AM02"),
+ ("corridor", r"CURRENCY", "AM03"),
+ ("corridor", r".", "AG03"),
  ("payment", r"^AMOUNT_ZERO|^AMOUNT_NEGATIVE", "AM01"),
  ("payment", r"^AMOUNT_ABOVE", "AM02"),
  ("payment", r"^AMOUNT_CURRENCY", "AM11"),

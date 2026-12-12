@@ -16,9 +16,8 @@ def decimals(ccy):
     """Minor units per ISO 4217."""
     return 0 if ccy in ZERO_DECIMAL else 3 if ccy in THREE_DECIMAL else 2
 
-AMOUNT_TIERS = {"small": (50, 999), "medium": (1000, 9999), "large": (10000, 250000)}
 def amount(ccy, tier):
-    lo, hi = AMOUNT_TIERS[tier]; d = decimals(ccy)
+    lo, hi = corridors()["amount_tiers"][tier]; d = decimals(ccy)
     units = R.randint(lo, hi) * (100 if d == 0 else 1)
     return str(units) if d == 0 else f"{units}.{digits(d)}"
 
@@ -32,6 +31,28 @@ def config():
     if not _cfg:
         with open(os.path.join(ROOT, "config", "origins.yaml"), encoding="utf-8") as f: _cfg.update(yaml.safe_load(f))
     return _cfg
+
+_cor = {}
+def corridors():
+    if not _cor:
+        with open(os.path.join(ROOT, "config", "corridors.yaml"), encoding="utf-8") as f: _cor.update(yaml.safe_load(f))
+    return _cor
+
+def all_pairs(params):
+    """
+    Pairwise selection: a small set of rows in which every pair of values from two different parameters
+    appears together at least once. params: {name: [values]}. Greedy and deterministic.
+    """
+    import itertools
+    names = list(params)
+    rows = [dict(zip(names, vals)) for vals in itertools.product(*params.values())]
+    pairs = lambda row: {((a, row[a]), (b, row[b])) for a, b in itertools.combinations(names, 2)}
+    todo = set().union(*(pairs(r) for r in rows)) if rows else set()
+    out = []
+    while todo:
+        best = max(rows, key=lambda r: len(pairs(r) & todo))      # first row wins a tie
+        out.append(best); todo -= pairs(best)
+    return out
 
 def as_of(): return datetime.date.fromisoformat(config()["as_of"])
 def business_day(d, ahead=1):
@@ -144,30 +165,68 @@ def negatives(ctx, pay, ben, scope):
         if cbic: N("INTERMEDIARY_SAME_AS_CREDITOR_AGENT", ("IntrmyAgt1", "FinInstnId", "BICFI"), cbic, "Intermediary bank is the same as the beneficiary bank", B_PLAT, I)
 
 def combos(oc, o, cc, rail):
-    """(source currency, target currency, sender type, beneficiary type, amount tier, charge bearer, scenario) to generate."""
-    local = CCY[cc]; first = o["currencies"][0]
-    out = [(first, local, "individual", "individual", "small", "SHAR", "VALID_PAYMENT_LOCAL_CURRENCY")]
-    if rail == "wire" and "USD" in o["currencies"]:
-        out.append(("USD", "USD", "business", "business", "large", "DEBT", "VALID_PAYMENT_USD"))
-    return out
+    """The payments to generate for one origin, destination and rail, as a list of dicts."""
+    cfg = corridors(); rc = cfg["rails"][rail]; local = CCY[cc]
+    targets = []
+    for t in rc["target_currencies"]:
+        t = local if t == "local" else t
+        if t not in targets: targets.append(t)
+    params = {"source": list(o["currencies"]), "target": targets, "sender": list(rc["sender_types"]),
+              "beneficiary": list(rc["beneficiary_types"]), "tier": list(rc["amount_tiers"]), "charge": list(rc["charge_bearers"])}
+    import itertools
+    if cfg.get("coverage") == "full":
+        return [dict(zip(params, v)) for v in itertools.product(*params.values())]
+    return all_pairs(params)
+
+def corridor_negatives(ctx, pay, ben):
+    """Cases that are valid payments but fall outside what the rail offers."""
+    rail = ctx["rail"]; rc = corridors()["rails"][rail]; cc = ctx["destination_country"]; local = CCY[cc]
+    def emit(sc, changes, pay2, why, field):
+        r = prec({**ctx, **changes}, sc, pay2, copy.deepcopy(ben), "FAIL", why, field, B_PLAT)
+        r["axis"] = "corridor"
+    if "large" not in rc["amount_tiers"]:
+        p = copy.deepcopy(pay); p["InstdAmt"]["value"] = amount(ctx["target_currency"], "large")
+        emit("AMOUNT_TIER_NOT_SUPPORTED_ON_RAIL", {"amount_tier": "large"}, p, f"Amount is above what the {rail} rail carries", TX + "Amt/InstdAmt")
+    if "USD" not in rc["target_currencies"] and local != "USD":
+        p = copy.deepcopy(pay); p["InstdAmt"] = {"Ccy": "USD", "value": amount("USD", "small")}
+        emit("TARGET_CURRENCY_NOT_SUPPORTED_ON_RAIL", {"target_currency": "USD"}, p, f"The {rail} rail to {cc} pays out in {local} only", TX + "Amt/InstdAmt/@Ccy")
 
 def build(bases, archetype_of, priority):
     """bases: {country: (country name, {rail: (individual record, company record or None)})}"""
-    pri = list(priority)
+    pri = list(priority); cfg = corridors()
     for oc, o in config()["origins"].items():
-        if not o.get("enabled"): continue
+        enabled = bool(o.get("enabled"))
         for cc, (cname, base) in bases.items():
             for rail, (ind, co) in base.items():
-                first = True
-                for src, tgt, sender, btype, tier, charge, scenario in combos(oc, o, cc, rail):
-                    rec_ = co if (btype == "business" and co is not None) else ind
-                    if btype == "business" and co is None: btype = "individual"
-                    ctx = {"origin_country": oc, "source_currency": src, "destination_country": cc, "country_name": cname, "target_currency": tgt,
-                           "rail": rail, "archetype": archetype_of(cc, rail), "sender_type": sender, "beneficiary_type": btype, "amount_tier": tier,
-                           "confidence": rec_["confidence"]}
-                    pay = new_payment(oc, src, cc, tgt, rail, sender, btype, tier, charge); ben = copy.deepcopy(rec_["beneficiary"])
-                    prec(ctx, scenario, pay, ben)
-                    if first and (rail == "wire" or cc in pri[:5]):
-                        negatives(ctx, pay, ben, "full" if cc in pri else "local")
-                    first = False
+                def ctx_for(c):
+                    btype = c["beneficiary"] if not (c["beneficiary"] == "business" and co is None) else "individual"
+                    rec_ = co if btype == "business" else ind
+                    return rec_, {"origin_country": oc, "source_currency": c["source"], "destination_country": cc, "country_name": cname,
+                                  "target_currency": c["target"], "rail": rail, "archetype": archetype_of(cc, rail), "sender_type": c["sender"],
+                                  "beneficiary_type": btype, "amount_tier": c["tier"], "confidence": rec_["confidence"]}
+                cs = combos(oc, o, cc, rail)
+                if not enabled:
+                    # A switched-off origin yields one refusal per priority destination on the wire rail, nothing else.
+                    if rail == "wire" and cc in pri:
+                        rec_, ctx = ctx_for(cs[0]); pay = new_payment(oc, ctx["source_currency"], cc, ctx["target_currency"], rail, ctx["sender_type"], ctx["beneficiary_type"], ctx["amount_tier"])
+                        r = prec(ctx, "ORIGIN_NOT_ENABLED", pay, copy.deepcopy(rec_["beneficiary"]), "FAIL", f"Origin {oc} is not enabled on the platform", "PmtInf/Dbtr/PstlAdr/Ctry", B_PLAT)
+                        r["axis"] = "corridor"
+                    continue
+                if cc in (cfg.get("unavailable") or {}).get(rail, []):
+                    rec_, ctx = ctx_for(cs[0]); pay = new_payment(oc, ctx["source_currency"], cc, ctx["target_currency"], rail, ctx["sender_type"], ctx["beneficiary_type"], ctx["amount_tier"])
+                    r = prec(ctx, "RAIL_NOT_AVAILABLE_FOR_DESTINATION", pay, copy.deepcopy(rec_["beneficiary"]), "FAIL", f"The {rail} rail is not offered to {cc}", "rail", B_PLAT)
+                    r["axis"] = "corridor"
+                    continue
+                for i, c in enumerate(cs):
+                    rec_, ctx = ctx_for(c)
+                    pay = new_payment(oc, c["source"], cc, c["target"], rail, c["sender"], ctx["beneficiary_type"], c["tier"], c["charge"])
+                    ben = copy.deepcopy(rec_["beneficiary"])
+                    if cc == oc:
+                        prec(ctx, "DOMESTIC_PAYMENT_SAME_COUNTRY", pay, ben, "FAIL", f"Destination {cc} is the origin country: not a cross-border payment",
+                             "PmtInf/CdtTrfTxInf/Cdtr/PstlAdr/Ctry", B_PLAT)["axis"] = "corridor"
+                        continue
+                    prec(ctx, "VALID_PAYMENT", pay, ben)
+                    if i == 0:
+                        if rail == "wire" or cc in pri[:5]: negatives(ctx, pay, ben, "full" if cc in pri else "local")
+                        if cc in pri: corridor_negatives(ctx, pay, ben)
     return PAYMENTS
