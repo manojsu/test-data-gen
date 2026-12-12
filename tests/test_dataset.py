@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import adapter as adp, build, describe, explain, explorer, export as exp, instruction, packs, policyreview as review, runner, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
+from testdatagen import adapter as adp, build, diffs, scorediff, describe, explain, explorer, export as exp, instruction, packs, policyreview as review, runner, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -760,3 +760,46 @@ def test_adapter_check_finds_what_cannot_work(tmp_path, records, payments):
                       ("name: x\ndataset: beneficiaries\nfields: {a: Cdtr/Nm}\npayee: {id_field: p}\n", "only applies to a payments adapter")):
         bad.write_text(text)
         with pytest.raises(ValueError, match=msg): adp.load(str(bad))
+
+def test_diff_reports_changed_expectations(tmp_path, records, payments, capsys):
+    import copy
+    old = [copy.deepcopy(r) for r in records if r["destination_country"] == "IN" and r["rail"] == "wire"]
+    new = copy.deepcopy(old)
+    flipped = next(r for r in new if r["expected_result"] == "FAIL"); flipped["expected_result"] = "PASS"; flipped["expected_reason_code"] = ""; flipped["rejection_stage"] = ""
+    recoded = next(r for r in new if r["expected_result"] == "FAIL" and r is not flipped); recoded["expected_reason_code"] = "ZZ01"
+    touched = next(r for r in new if r["expected_result"] == "PASS" and r is not flipped); touched["beneficiary"]["Cdtr"]["Nm"] = "Someone Else"
+    gone = new.pop(); extra = dict(copy.deepcopy(new[0]), test_id="IN-wire-BRAND_NEW"); new.append(extra)
+    d = diffs.compare(old, new)
+    assert d["added"] == ["IN-wire-BRAND_NEW"] and d["removed"] == [gone["test_id"]] and d["data_changed"] == [touched["test_id"]]
+    assert {x["test_id"] for x in d["expectation_changed"]} == {flipped["test_id"], recoded["test_id"]} and d["unchanged"] == len(old) - 4
+    by = {x["test_id"]: x for x in d["expectation_changed"]}
+    assert by[flipped["test_id"]]["now"] == "accept" and by[flipped["test_id"]]["was"].startswith("reject") and "ZZ01" in by[recoded["test_id"]]["now"]
+    same = diffs.compare(old, old); assert not (same["added"] or same["removed"] or same["expectation_changed"] or same["data_changed"]) and same["unchanged"] == len(old)
+    life = [copy.deepcopy(p) for p in payments if p["test_id"] == "PAY-CA-GB-wire-LIFECYCLE_RETURN_ACCOUNT_CLOSED"]; after = copy.deepcopy(life); after[0]["lifecycle"]["outcome"] = "COMPLETED"
+    assert diffs.compare(life, after)["expectation_changed"][0]["was"] == "accept, then RETURNED"
+    a, b = tmp_path / "a", tmp_path / "b"; a.mkdir(); b.mkdir()
+    (a / "beneficiaries.json").write_text(json.dumps(old)); (b / "beneficiaries.json").write_text(json.dumps(new))
+    assert diffs.main([str(a), str(b)]) == 0 and diffs.main([str(a), str(b), "--exit-code", "--json", str(tmp_path / "d.json")]) == 1
+    assert diffs.main([str(a), str(a), "--exit-code"]) == 0 and diffs.main([str(tmp_path), str(tmp_path)]) == 2
+    out = capsys.readouterr().out
+    assert "2 expect a different answer" in out and f"{flipped['test_id']}: was reject" in out and "payments: not compared" in out and "are the same" in out
+    assert json.load(open(tmp_path / "d.json"))["beneficiaries"]["added"] == ["IN-wire-BRAND_NEW"]
+
+def test_scorecard_diff_gates_on_regressions(tmp_path, capsys):
+    def card(**passed): return {"results": [{"test_id": t, "group": "India - Wire", "passed": p, "why": "" if p else "expected rejected, was accepted"} for t, p in passed.items()]}
+    base = card(a=True, b=True, c=False, d=False, gone=True)
+    cur = card(a=True, b=False, c=True, d=False, fresh=False, fresh_ok=True); cur["results"][3]["why"] = "the executor raised TimeoutError"
+    d = scorediff.compare(base, cur)
+    assert [r["test_id"] for r in d["regressions"]] == ["b"] and [r["test_id"] for r in d["fixed"]] == ["c"] and d["still_passing"] == 1
+    assert d["still_failing"][0]["test_id"] == "d" and d["still_failing"][0]["changed"] and [r["test_id"] for r in d["new_failing"]] == ["fresh"]
+    assert [r["test_id"] for r in d["new_passing"]] == ["fresh_ok"] and d["not_run"] == [{"test_id": "gone", "group": "India - Wire", "passed_before": True}]
+    def write(name, c):
+        p = tmp_path / name; p.write_text(json.dumps(c)); return str(p)
+    b, c = write("base.json", base), write("cur.json", cur)
+    assert scorediff.main([b, c]) == 1 and "Gate: FAILED" in capsys.readouterr().out
+    ok = write("ok.json", card(a=True, b=True, c=True, d=False, gone=True, fresh=False))
+    assert scorediff.main([b, ok]) == 0 and scorediff.main([b, ok, "--strict"]) == 1            # a known failure does not block; a new failing case does under --strict
+    assert scorediff.main([b, b]) == 0 and scorediff.main([b, write("old.json", {"passed": 1, "total": 1, "failures": []})]) == 2
+    # the runner's own scorecard has what the gate needs
+    c1 = runner.Scorecard(); c1.results.append({"test_id": "x", "group": "g", "passed": True, "why": "", "summary": "", "expected": {}, "actual": {}})
+    assert scorediff.compare(c1.to_json(), c1.to_json())["still_passing"] == 1
