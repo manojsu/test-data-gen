@@ -1,18 +1,19 @@
-# Generated data: rebuild with  python3 gen_beneficiaries.py
-# Generated packs, exports and materialized runs
-# Local reference data (may be licensed): never commit
-# Your own bank directory extract (usually licensed): never commit
-*.egg-info/
-*.pyc
-.DS_Store
-.venv/
-__pycache__/
-bic_overrides.json
-build/
-directory/*.csv
-dist/
-export/
+# Generated data: rebuild with  testdatagen
 output/
+# Generated packs, exports and materialized runs
 packs/
+export/
 run/
 runs/
+# Local reference data (may be licensed): never commit
+bic_overrides.json
+# Your own bank directory extract (usually licensed): never commit
+directory/*.csv
+# Build leftovers
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
