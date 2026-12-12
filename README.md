@@ -370,6 +370,20 @@ A rule can also record `owner`, `source_ref` and `review_by`. The test suite fai
 owner or review date, if a review date has passed, or (when `governance.max_unconfirmed_rules` is set) while too
 many rules are unconfirmed.
 
+### Getting the rules signed off
+
+The people who own these decisions (product, compliance, risk) should not have to edit YAML:
+
+    python3 -m testdatagen policy export --unconfirmed --out policy_review.csv
+    python3 -m testdatagen policy import policy_review.csv
+    python3 -m testdatagen policy status
+
+`export` writes one row per rule as a plain question ("When this happens: ... The test data currently expects:
+reject with AG03. Is that what the platform does?"), with the number of cases it affects. The reviewer fills in
+Decision (approve, reject, accept or warn) and Owner, optionally a source and a review date. `import` writes the
+answers into `config/policy.yaml`, marks those rules confirmed and keeps the file's comments. An exception needs
+its own sign-off; it does not inherit one from the rule it overrides.
+
 The shipped values are defaults, not your platform's confirmed behaviour. Mark a rule `confirmed: true` once you
 have checked it; until then the record says `Platform policy - verify`. A platform-policy scenario with no rule
 stops the build, so nothing is left undecided.

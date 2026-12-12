@@ -27,11 +27,16 @@ def _matches(when, r):
 def resolve(policy, r):
     """The rule that decides a record: base rule, then every matching override in order."""
     name, rule = _find(policy.get("rules", {}), r["scenario"])
-    rule = dict(rule) if rule else None
+    rule = {**rule, "_via": "All cases"} if rule else None
     for ov in policy.get("overrides") or []:
         if _matches(ov.get("when", {}), r):
             n2, r2 = _find(ov.get("rules", {}), r["scenario"])
-            if r2: name, rule = n2, {**(rule or {}), **r2}
+            if r2:
+                # An exception inherits the decision and reason code it does not restate, but not the sign-off:
+                # it needs its own confirmation, owner and review date.
+                inherited = {k: v for k, v in (rule or {}).items() if k in ("decision", "reason_code")}
+                from .policyreview import _when
+                name, rule = n2, {**inherited, **r2, "_via": _when(ov)}
     return name, rule
 
 def all_rules(policy=None):
@@ -75,7 +80,7 @@ def apply(records, policy=None):
                 raise KeyError(f"config/policy.yaml has no rule for platform-policy scenario {r['scenario']}")
             r["expected_result"] = RESULT[rule["decision"]]
             r["rule_basis"] = PLATFORM if rule.get("confirmed") else B_PLAT
-            r["policy"] = {"rule": name, "decision": rule["decision"], "confirmed": bool(rule.get("confirmed")),
+            r["policy"] = {"rule": name, "via": rule.get("_via", "All cases"), "decision": rule["decision"], "confirmed": bool(rule.get("confirmed")),
                            **{k: str(rule[k]) for k in ("owner", "source_ref", "review_by") if rule.get(k)}}
             if rule["decision"] == "accept":
                 r["notes"] = (f"Accepted by policy rule {name}. " + (r["failure_reason"] + ". " if r["failure_reason"] else "") + r["notes"]).strip()

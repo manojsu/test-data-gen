@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import adapter as adp, build, describe, explain, explorer, export as exp, instruction, packs, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
+from testdatagen import adapter as adp, build, describe, explain, explorer, export as exp, instruction, packs, policyreview as review, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -550,3 +550,32 @@ def test_packs(records, payments, tmp_path):
     assert "payee_form_cases.csv" in done and (tmp_path / "ui" / "explorer.html").exists()
     sb, sp = packs.select("regression-fast", records, payments)
     assert {r["tier"] for r in sb + sp} == {"smoke"}
+
+def test_policy_review_round_trip(records, payments, tmp_path):
+    pol = policy.load()
+    rows = review.export_rows(pol, records + payments)
+    assert len(rows) == len(review.rules_in_file(pol)) and all(r["Question"] for r in rows)
+    card = next(r for r in rows if r["Rule"] == "BUSINESS_BENEFICIARY_ON_CARD")
+    assert card["Current default"] == "Reject" and card["Cases affected"] > 200 and "Is that what the platform does?" in card["Question"]
+    base = next(r for r in rows if r["Rule"] == "AGENT_MISSING" and r["Applies to"] == "All cases")
+    exc = next(r for r in rows if r["Rule"] == "AGENT_MISSING" and r["Applies to"].startswith("Exception when archetype is IBAN_SEPA"))
+    assert base["_position"] == 1 and exc["_position"] == 2 and exc["Cases affected"] > 0
+
+    text = open(os.path.join(ROOT, "config", "policy.yaml"), encoding="utf-8").read()
+    card.update({"Decision": "accept", "Owner": "Cards Product", "Source": "Card programme rules 3.1", "Review by": "2030-01-31"})
+    exc.update({"Decision": "approve", "Owner": "Payments Ops"})
+    base.update({"Decision": "maybe", "Owner": "x"})
+    nobody = next(r for r in rows if r["Rule"] == "PAN_MISSING"); nobody.update({"Decision": "approve"})
+    new, applied, skipped = review.apply_rows(text, rows, datetime.date(2027, 1, 15))
+    assert [a[0] for a in applied] == ["BUSINESS_BENEFICIARY_ON_CARD", "AGENT_MISSING"] and {s[0] for s in skipped} == {"AGENT_MISSING", "PAN_MISSING"}
+    assert new.count("#") == text.count("#") and len(new.split("\n")) == len(text.split("\n"))        # comments and layout kept
+    after = __import__("yaml").safe_load(new)
+    c = after["rules"]["BUSINESS_BENEFICIARY_ON_CARD"]
+    assert c == {"decision": "accept", "reason_code": "AG03", "confirmed": True, "owner": "Cards Product", "review_by": "2030-01-31", "source_ref": "Card programme rules 3.1"}
+    assert "confirmed" not in after["rules"]["AGENT_MISSING"]                                             # the base rule was not the one approved
+    o = after["overrides"][0]["rules"]["AGENT_MISSING"]
+    assert o["confirmed"] is True and o["owner"] == "Payments Ops" and o["review_by"] == "2028-01-15" and o["decision"] == "accept"
+    assert policy.governance_problems(after, datetime.date(2027, 1, 15)) == []
+    flipped = policy.apply([dict(r) for r in records if r["scenario"] == "BUSINESS_BENEFICIARY_ON_CARD"][:1], after)
+    # the record already carries the old result, so re-applying needs the original tag back
+    assert flipped[0]["policy"]["rule"] == "BUSINESS_BENEFICIARY_ON_CARD"

@@ -1,7 +1,7 @@
 """Command line entry point."""
 import argparse, collections
 
-SUBCOMMANDS = {"materialize": "materialize", "explain": "explain", "export": "export", "pack": "packs"}
+SUBCOMMANDS = {"materialize": "materialize", "explain": "explain", "export": "export", "pack": "packs", "policy": "policyreview"}
 
 def main(argv=None):
     import sys, importlib
