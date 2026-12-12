@@ -1,14 +1,16 @@
 """Command line entry point."""
 import argparse, collections
 
-SUBCOMMANDS = {"materialize": "materialize", "explain": "explain", "export": "export", "pack": "packs", "policy": "policyreview", "run": "runner"}
+SUBCOMMANDS = {"materialize": "materialize", "explain": "explain", "export": "export", "pack": "packs", "policy": "policyreview", "run": "runner", "init": "init"}
 
 def main(argv=None):
     import sys, importlib
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in SUBCOMMANDS:
         return importlib.import_module("." + SUBCOMMANDS[argv[0]], __package__).main(argv[1:])
-    ap = argparse.ArgumentParser(prog="testdatagen", description="Generate ISO 20022 shaped payment test data.")
+    ap = argparse.ArgumentParser(prog="testdatagen", description="Generate ISO 20022 shaped payment test data.",
+        epilog="Other commands: " + ", ".join(sorted(SUBCOMMANDS)) + ". Run  testdatagen <command> --help  for each.")
+    ap.add_argument("--version", action="version", version="testdatagen " + __import__("testdatagen").__version__)
     ap.add_argument("--out", default="output", help="output directory (default: output)")
     ap.add_argument("--seed", type=int, default=20261211, help="random seed; the same seed reproduces the same data")
     ap.add_argument("--tier", choices=["smoke", "standard", "full"], default="full", help="how much to write (default: full)")

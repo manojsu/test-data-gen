@@ -109,7 +109,7 @@ def syn_bic(cc, eleven=False):
     b = letters(4) + cc + "".join(R.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(2))
     return b + (R.choice(["XXX", letters(3)]) if eleven else "")
 try:
-    REF = json.load(open(os.path.join(ROOT, "reference", "banks.json"), encoding="utf-8"))["banks"]
+    REF = json.load(open(resource("reference", "banks.json"), encoding="utf-8"))["banks"]
 except Exception:
     REF = {}
 def load_directory(path):
@@ -124,7 +124,7 @@ def load_directory(path):
                 out.setdefault(cc, []).append({"bic": row.get("bic", "").upper(), "name": row["name"], "selection": "directory",
                                                "clearing_system": row.get("clearing_system", "").upper(), "member_id": row.get("member_id", "")})
     return out
-DIRECTORY = load_directory(os.path.join(ROOT, "directory", "banks.csv"))
+DIRECTORY = load_directory(resource("directory", "banks.csv"))
 for _cc, _rows in DIRECTORY.items():
     if any(r["bic"] for r in _rows): REF[_cc] = [r for r in _rows if r["bic"]]
 def directory_member(cc, clearing_system):

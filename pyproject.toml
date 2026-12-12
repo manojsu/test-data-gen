@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "testdatagen"
+dynamic = ["version"]
+description = "Synthetic ISO 20022 test data for payments testing: beneficiaries, payment instructions, corridors and expected outcomes."
+readme = "README.md"
+requires-python = ">=3.10"
+# Exact pins on purpose: the same seed must give byte-identical data on every machine.
+dependencies = [
+  "schwifty==2026.7.3",
+  "python-stdnum==2.2",
+  "pycountry==26.2.16",
+  "Babel==2.8.0",
+  "phonenumbers==9.0.45",
+  "countryinfo==0.1.2",
+  "PyYAML==6.0.2",
+  "xmlschema==4.3.2",
+  "holidays>=0.45",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+testdatagen = "testdatagen.cli:main"
+tdg = "testdatagen.cli:main"
+
+[project.urls]
+Repository = "https://github.com/manojsu/test-data-gen"
+
+# config/, reference/ and schemas/ stay at the top of the repository, where people edit them, and are installed
+# inside the package so that a pip-installed copy finds its defaults.
+[tool.setuptools]
+packages = ["testdatagen", "testdatagen.cases", "testdatagen.config", "testdatagen.config.adapters", "testdatagen.reference", "testdatagen.schemas"]
+
+[tool.setuptools.package-dir]
+"testdatagen.config" = "config"
+"testdatagen.config.adapters" = "config/adapters"
+"testdatagen.reference" = "reference"
+"testdatagen.schemas" = "schemas"
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml", "*.json", "*.xsd", "*.txt", "*.md"]
+
+[tool.setuptools.dynamic]
+version = {attr = "testdatagen.__version__"}

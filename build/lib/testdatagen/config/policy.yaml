@@ -1,0 +1,100 @@
+# Platform policy: the rules that standards do not decide.
+#
+# Every case whose outcome depends on your platform (rule_basis "Platform policy") is resolved here to
+# reject (FAIL), accept (PASS) or warn (WARN), with the ISO 20022 status reason code you expect back.
+# The values below are sensible defaults, NOT your platform's confirmed behaviour. When you have checked a rule
+# against your platform, add "confirmed: true" to it; the record's rule_basis then drops the "- verify" suffix.
+#
+# Rule names are scenario names; * is a wildcard. An exact name wins over a wildcard.
+#
+# Governance. Besides "confirmed", a rule may record who owns it and where it comes from:
+#     BIC_MISSING: {decision: reject, reason_code: RC04, confirmed: true, owner: "Payments Product",
+#                   source_ref: "Wire onboarding spec 4.2", review_by: "2027-06-30"}
+# The test suite fails if a confirmed rule has no owner or review date, or if its review date has passed.
+governance:
+  max_unconfirmed_rules: null      # set a number to make the test suite fail while more rules than this are unconfirmed
+
+# Destinations the platform does not serve. Every case for these expects rejection.
+# Keep this in step with your compliance list. Regional sanctions (for example parts of Ukraine) and sectoral
+# sanctions are not expressible as country codes and are out of scope here.
+restricted_destinations: [KP, IR, CU, SY]
+restricted:
+  decision: reject
+  reason_code: RR04
+
+rules:
+  # account and beneficiary bank
+  ACCOUNT_SPECIAL_CHARACTERS:        {decision: reject, reason_code: AC01}
+  ACCOUNT_MISSING:                   {decision: reject, reason_code: AC01}
+  BBAN_SUPPLIED_INSTEAD_OF_IBAN:     {decision: reject, reason_code: AC01}
+  IBAN_COUNTRY_MISMATCH:             {decision: reject, reason_code: AC01}
+  BIC_COUNTRY_MISMATCH:              {decision: reject, reason_code: RC01}
+  BIC_MISSING:                       {decision: reject, reason_code: RC04}
+  AGENT_MISSING:                     {decision: reject, reason_code: RC04}
+  # party
+  ADDRESS_MISSING:                   {decision: reject, reason_code: BE04}
+  POSTCODE_FORMAT_INVALID:           {decision: reject, reason_code: BE04}
+  COUNTRY_MISMATCH_WITH_DESTINATION: {decision: accept}          # non-resident account holders are common
+  DESTINATION_RESTRICTED:            {decision: reject, reason_code: RR04}
+  # identification
+  BIRTH_DATE_IN_FUTURE:              {decision: reject, reason_code: BE17}
+  BIRTH_DETAILS_ON_BUSINESS:         {decision: reject, reason_code: BE17}
+  ORGANISATION_ID_ON_INDIVIDUAL:     {decision: reject, reason_code: BE17}
+  TAX_ID_MISSING_*:                  {decision: reject, reason_code: BE17}
+  # cards
+  PAN_MISSING:                       {decision: reject, reason_code: AC01}
+  PAN_FORMATTED_WITH_SPACES:         {decision: reject, reason_code: AC01}
+  CARDHOLDER_NAME_MISSING:           {decision: reject, reason_code: BE22}
+  BUSINESS_BENEFICIARY_ON_CARD:      {decision: reject, reason_code: AG03}
+  # wallets and aliases
+  WALLET_ID_MISSING:                 {decision: reject, reason_code: AC01}
+  BUSINESS_BENEFICIARY_ON_WALLET:    {decision: reject, reason_code: AG03}
+  MSISDN_COUNTRY_MISMATCH:           {decision: reject, reason_code: BE23}
+  MSISDN_FORMATTED_WITH_SEPARATORS:  {decision: reject, reason_code: BE23}
+  PROXY_TYPE_MISSING:                {decision: reject, reason_code: BE23}
+  "*PROXY_TYPE_MISMATCH":            {decision: reject, reason_code: BE23}
+  "*_UPPER_CASE":                    {decision: accept}          # assumed to be normalised to lower case
+  "*_PERSONAL_KEY_ON_BUSINESS":      {decision: reject, reason_code: BE23}
+  UPI_VPA_UNKNOWN_HANDLE:            {decision: reject, reason_code: BE23}
+
+  # payments
+  AMOUNT_ABOVE_PLATFORM_LIMIT:       {decision: reject, reason_code: AM02}
+  TARGET_CURRENCY_NOT_DELIVERABLE:   {decision: reject, reason_code: AM03}
+  SOURCE_CURRENCY_NOT_SUPPORTED:     {decision: reject, reason_code: AM03}
+  CHARGE_BEARER_MISSING:             {decision: accept}          # assumed to default to SHAR
+  EXECUTION_DATE_TOO_FAR_AHEAD:      {decision: reject, reason_code: DT01}
+  PURPOSE_MISSING:                   {decision: accept}          # see the override for destinations that require it
+  DEBTOR_ADDRESS_MISSING:            {decision: reject, reason_code: BE07}
+  INTERMEDIARY_SAME_AS_CREDITOR_AGENT:      {decision: reject, reason_code: RC11}
+  INTERMEDIARY_MISSING_FOR_THIRD_CURRENCY:  {decision: accept}   # assumed that the platform chooses the route
+  # cross-boundary: a payment detail meeting a beneficiary detail
+  XB_LARGE_AMOUNT_MINIMUM_ADDRESS:                    {decision: reject, reason_code: BE04}
+  XB_LARGE_AMOUNT_INDIVIDUAL_WITHOUT_IDENTIFICATION:  {decision: reject, reason_code: BE17}
+  XB_LARGE_AMOUNT_WITHOUT_PURPOSE:                    {decision: reject, reason_code: FF07}
+  XB_SALARY_PURPOSE_TO_BUSINESS:                      {decision: reject, reason_code: FF07}
+  XB_SUPPLIER_PURPOSE_TO_INDIVIDUAL:                  {decision: reject, reason_code: FF07}
+  XB_INTRA_COMPANY_PURPOSE_BETWEEN_INDIVIDUALS:       {decision: reject, reason_code: FF07}
+  XB_PAYMENT_CURRENCY_DIFFERS_FROM_ACCOUNT_CURRENCY:  {decision: accept}   # assumed converted on receipt
+  XB_PAYER_BEARS_ALL_CHARGES_TO_EEA:                  {decision: accept}   # the shared-charges rule binds payments within the EEA, not ones from Canada
+  XB_AGREED_RATE_WITHOUT_CONTRACT:                    {decision: reject, reason_code: AM09}
+  XB_AGREED_RATE_QUOTE_EXPIRED:                       {decision: reject, reason_code: AM09}
+  # corridors
+  AMOUNT_TIER_NOT_SUPPORTED_ON_RAIL:        {decision: reject, reason_code: AM02}
+  TARGET_CURRENCY_NOT_SUPPORTED_ON_RAIL:    {decision: reject, reason_code: AM03}
+  RAIL_NOT_AVAILABLE_FOR_DESTINATION:       {decision: reject, reason_code: AG03}
+  ORIGIN_NOT_ENABLED:                       {decision: reject, reason_code: AG03}
+  DOMESTIC_PAYMENT_SAME_COUNTRY:            {decision: accept}   # change to reject if the platform is cross-border only
+
+# Exceptions, applied in order after the rule above. "when" matches record fields
+# (rail, archetype, destination_country, beneficiary_type, axis); a list means any of.
+overrides:
+  - when: {archetype: IBAN_SEPA}
+    rules:
+      AGENT_MISSING: {decision: accept}                          # the BIC can be derived from a SEPA IBAN
+
+  - when: {destination_country: [AE, BH, CN, IN, JO, MY, PH]}      # destinations that commonly require a purpose of payment
+    rules:
+      PURPOSE_MISSING: {decision: reject, reason_code: FF07}
+
+# Optional: replace the generator's default reason code for any scenario, e.g.  NAME_MISSING: RR03
+reason_codes: {}

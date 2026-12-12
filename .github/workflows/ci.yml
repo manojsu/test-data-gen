@@ -16,3 +16,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements.txt pytest
       - run: pytest -q
+      # the installed package must work from a directory that is not the repository
+      - run: pip install .
+      - run: cd "$RUNNER_TEMP" && testdatagen --version && testdatagen run --demo --country IN --tier smoke || test $? -eq 1

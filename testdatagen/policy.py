@@ -1,12 +1,12 @@
 """Platform policy: resolves policy-dependent cases from config/policy.yaml and attaches reason codes."""
 import fnmatch, os
 import yaml
-from .core import ROOT, B_PLAT, B_SCHEMA, B_NAME
+from .core import resource, B_PLAT, B_SCHEMA, B_NAME
 from . import reasons
 
 _cache = {}
 def load(path=None):
-    path = path or os.path.join(ROOT, "config", "policy.yaml")
+    path = path or resource("config", "policy.yaml")
     if path not in _cache:
         with open(path, encoding="utf-8") as f:
             _cache[path] = yaml.safe_load(f)

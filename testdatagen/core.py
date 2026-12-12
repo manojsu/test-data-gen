@@ -20,7 +20,25 @@ from stdnum.pe import ruc as pe_ruc
 from stdnum.mx import rfc as mx_rfc
 from stdnum.in_ import pan as in_pan
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PKG = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(PKG)
+
+def resource(*parts):
+    """
+    Where a bundled file lives. Looked up in your working directory first, so a project can keep its own
+    config/, reference/ or directory/; then in the source checkout; then in the copy installed with the package.
+    """
+    for base in (os.getcwd(), ROOT, PKG):
+        p = os.path.join(base, *parts)
+        if os.path.exists(p): return p
+    return os.path.join(os.getcwd(), *parts)
+
+def shipped(*parts):
+    """The default copy of a bundled file, ignoring anything in the working directory."""
+    for base in (ROOT, PKG):
+        p = os.path.join(base, *parts)
+        if os.path.exists(p): return p
+    return None
 
 # One seeded generator drives everything, so a given seed always reproduces the same data set.
 R = random.Random()

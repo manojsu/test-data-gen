@@ -9,13 +9,13 @@ Test tiers, so a pipeline can choose how much to run.
 Each record carries the lowest tier it belongs to; a tier includes the ones below it.
 """
 import json, os
-from .core import ROOT
+from .core import resource
 
 ORDER = {"smoke": 0, "standard": 1, "full": 2}
 RAIL_INDEPENDENT = ("party", "identification")
 
 def priority():
-    with open(os.path.join(ROOT, "config", "tiers.json"), encoding="utf-8") as f:
+    with open(resource("config", "tiers.json"), encoding="utf-8") as f:
         return json.load(f)["priority_destinations"]
 
 def assign(records):

@@ -31,13 +31,13 @@ REMITTANCE_FOR = {"EDUC": "Tuition fees term {n}", "MDCS": "Medical expenses {n}
 _cfg = {}
 def config():
     if not _cfg:
-        with open(os.path.join(ROOT, "config", "origins.yaml"), encoding="utf-8") as f: _cfg.update(yaml.safe_load(f))
+        with open(resource("config", "origins.yaml"), encoding="utf-8") as f: _cfg.update(yaml.safe_load(f))
     return _cfg
 
 _cor = {}
 def corridors():
     if not _cor:
-        with open(os.path.join(ROOT, "config", "corridors.yaml"), encoding="utf-8") as f: _cor.update(yaml.safe_load(f))
+        with open(resource("config", "corridors.yaml"), encoding="utf-8") as f: _cor.update(yaml.safe_load(f))
     return _cor
 
 def all_pairs(params):

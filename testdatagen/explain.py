@@ -35,6 +35,10 @@ def main(argv=None):
     ap.add_argument("test_id"); ap.add_argument("--in", dest="src", default="output", help="directory holding the generated JSON (default: output)")
     args = ap.parse_args(argv)
     r = find(args.test_id, args.src)
+    if r is None and not os.path.exists(os.path.join(args.src, "beneficiaries.json")):      # nothing generated yet: build in memory
+        from . import build
+        from .core import PAYMENTS
+        r = next((x for x in build.build(20261211) + PAYMENTS if x["test_id"] == args.test_id), None)
     if r is None:
-        print(f"No case {args.test_id} in {args.src}. Generate first:  python3 -m testdatagen --out {args.src}"); return 1
+        print(f"No case called {args.test_id}. IDs look like IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO; find one in explorer.html."); return 1
     print(card(r)); return 0

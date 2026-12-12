@@ -13,7 +13,7 @@ RESULT = {"HIT": "FAIL", "POSSIBLE_HIT": "WARN", "NO_HIT": "PASS"}
 _wl = {}
 def watchlist():
     if not _wl:
-        with open(os.path.join(ROOT, "reference", "watchlist.json"), encoding="utf-8") as f:
+        with open(resource("reference", "watchlist.json"), encoding="utf-8") as f:
             _wl.update({e["id"]: e for e in json.load(f)["entries"]})
     return _wl
 

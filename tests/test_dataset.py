@@ -621,3 +621,14 @@ def test_the_primer_quotes_real_cases(records, payments):
         m = by[tid]["mutation"][0]
         assert m["valid"] in text and m["mutated"] in text and by[tid]["expected_reason_code"] in text
     assert "12 **archetypes**" in text and len({r["archetype"] for r in records + payments}) == 12
+
+def test_config_lookup_prefers_the_working_directory(tmp_path, monkeypatch):
+    from testdatagen import core, init
+    assert core.resource("config", "policy.yaml") == os.path.join(ROOT, "config", "policy.yaml")
+    monkeypatch.chdir(tmp_path)
+    assert core.resource("config", "policy.yaml") == os.path.join(ROOT, "config", "policy.yaml")      # nothing local yet: the shipped default
+    assert init.main([]) == 0
+    assert core.resource("config", "policy.yaml") == str(tmp_path / "config" / "policy.yaml")         # now the project's own copy wins
+    assert (tmp_path / "config" / "adapters" / "example_payment_api.yaml").exists() and (tmp_path / "directory").is_dir()
+    (tmp_path / "config" / "policy.yaml").write_text("changed")
+    assert init.main([]) == 0 and (tmp_path / "config" / "policy.yaml").read_text() == "changed"     # init never overwrites without --force

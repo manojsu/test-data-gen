@@ -93,7 +93,15 @@ def run(cases, execute, adapter=None, materialize=True, today=None, run_id=None)
     return card
 
 def load_cases(src, dataset, tier="smoke", country=None, rail=None):
-    with open(os.path.join(src, f"{dataset}.json"), encoding="utf-8") as f: rs = tiers.select(json.load(f), tier)
+    """Cases from a generated directory, or generated on the spot when there is none yet."""
+    path = os.path.join(src, f"{dataset}.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f: rs = json.load(f)
+    else:
+        from . import build
+        from .core import PAYMENTS
+        rs = build.build(20261211); rs = PAYMENTS if dataset == "payments" else rs
+    rs = tiers.select(rs, tier)
     if rail: rs = [r for r in rs if r["rail"] in rail]
     if country:
         want = {c.upper() for c in country}; rs = [r for r in rs if r["destination_country"] in want]
@@ -107,7 +115,8 @@ def load_executor(spec):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="testdatagen run", description="Run cases against a system and print a scorecard.")
-    ap.add_argument("--executor", required=True, help="path/to/file.py:function, a function taking a payload and returning an ActualOutcome")
+    ap.add_argument("--executor", help="path/to/file.py:function, a function taking a payload and returning an ActualOutcome")
+    ap.add_argument("--demo", action="store_true", help="run against the built-in stand-in platform with the example payment adapter")
     ap.add_argument("--adapter", help="adapter file; decides the payload shape, the data set and the error-code mapping")
     ap.add_argument("--dataset", choices=["payments", "beneficiaries"], help="default: the adapter's, else payments")
     ap.add_argument("--in", dest="src", default="output"); ap.add_argument("--tier", choices=["smoke", "standard", "full"], default="smoke")
@@ -115,10 +124,16 @@ def main(argv=None):
     ap.add_argument("--no-materialize", action="store_true", help="keep the frozen dates and identifiers")
     ap.add_argument("--scorecard", help="also write the scorecard as JSON to this file")
     args = ap.parse_args(argv)
+    if args.demo:
+        from . import demo
+        from .core import resource
+        execute = demo.execute; args.adapter = args.adapter or resource("config", "adapters", "example_payment_api.yaml")
+    elif args.executor: execute = load_executor(args.executor)
+    else: ap.error("give --executor path/to/file.py:function, or --demo")
     a = adp.load(args.adapter) if args.adapter else None
     dataset = args.dataset or (a["dataset"] if a else "payments")
     cases = load_cases(args.src, dataset, args.tier, args.country, args.rail)
-    card = run(cases, load_executor(args.executor), a, materialize=not args.no_materialize)
+    card = run(cases, execute, a, materialize=not args.no_materialize)
     print(card.text())
     if args.scorecard:
         with open(args.scorecard, "w", encoding="utf-8") as f: json.dump(card.to_json(), f, ensure_ascii=False, indent=1)

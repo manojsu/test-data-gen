@@ -10,14 +10,14 @@ In the JSON, an amount is {"Ccy": "USD", "value": "100.00"}: "value" is the elem
 import os
 import xml.etree.ElementTree as ET
 import xmlschema
-from .core import ROOT
+from .core import resource
 
 SCHEMA_FILES = {"pain.001": "pain.001.001.09.xsd", "pacs.008": "pacs.008.001.08.xsd", "head.001": "head.001.001.02.xsd"}
 ROOT_ELEMENT = {"head.001": "AppHdr"}
 _schemas = {}
 def schema(kind):
     if kind not in _schemas:
-        _schemas[kind] = xmlschema.XMLSchema(os.path.join(ROOT, "schemas", SCHEMA_FILES[kind]))
+        _schemas[kind] = xmlschema.XMLSchema(resource("schemas", SCHEMA_FILES[kind]))
     return _schemas[kind]
 
 def _emit(parent, name, decl, value, ns):

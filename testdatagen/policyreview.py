@@ -14,9 +14,9 @@ Policy review round-trip: get platform decisions signed off by the people who ow
 import argparse, csv, datetime, os, re
 import yaml
 from . import policy
-from .core import ROOT
+from .core import resource, PKG, ROOT
 
-DEFAULT = os.path.join(ROOT, "config", "policy.yaml")
+DEFAULT = None        # resolved at run time: ./config/policy.yaml if present, else the shipped default
 COLUMNS = ["Rule", "Applies to", "Question", "Current default", "Current reason code", "Cases affected", "Confirmed",
            "Decision", "Reason code", "Owner", "Source", "Review by", "_position"]
 WORDS = {"reject": "Reject", "accept": "Accept", "warn": "Warn"}
@@ -112,6 +112,10 @@ def main(argv=None):
     i.add_argument("sheet"); i.add_argument("--file", default=DEFAULT); i.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("status", help="confirmed and unconfirmed counts, and governance problems"); s.add_argument("--file", default=DEFAULT)
     args = ap.parse_args(argv)
+    if getattr(args, "file", None) is None: args.file = resource("config", "policy.yaml")
+    if args.cmd == "import" and not args.dry_run and os.path.abspath(args.file).startswith(PKG + os.sep):
+        print("The policy file in use is the read-only default installed with the package. Run  testdatagen init  to copy the "
+              "config into this directory, then import again."); return 2
     if args.cmd == "export":
         from . import build
         from .core import PAYMENTS
