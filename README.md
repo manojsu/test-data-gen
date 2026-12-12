@@ -77,6 +77,29 @@ payload, on the right where its value comes from. From that file `export` writes
 `error_map` translates ISO reason codes into the codes your API returns. Fields whose source is absent are left
 out of the payload, so a missing-field case stays missing.
 
+## Running the cases against your system
+
+Data files alone leave every team writing the same loop. The runner needs one function from you:
+
+    from testdatagen.runner import ActualOutcome
+
+    def execute(payload):
+        resp = client.post("/v1/payments", json=payload)
+        if resp.status_code < 300:
+            return ActualOutcome("ACCEPTED")
+        return ActualOutcome("REJECTED", error_code=resp.json()["error"]["code"])
+
+Then:
+
+    python3 -m testdatagen run --executor my_tests/execute.py:execute \
+        --adapter config/adapters/my_api.yaml --tier smoke --country IN
+
+It picks the cases, re-stamps dates and identifiers, builds your payload through the adapter, and compares the
+outcome with the expectation. A rejection with an unexpected error code fails as "possibly for the wrong reason".
+The scorecard reads per corridor, e.g. `India - Wire: 61/64 passed - 3 failed`, with the failing case IDs, and
+`--scorecard file.json` writes it for a dashboard. `examples/fake_platform.py` is a deliberately incomplete
+stand-in you can run to see it work.
+
 ## Tiers
 
 | Tier | Beneficiary cases | Payment cases | What it holds | When to run |

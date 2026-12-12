@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import adapter as adp, build, describe, explain, explorer, export as exp, instruction, packs, policyreview as review, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
+from testdatagen import adapter as adp, build, describe, explain, explorer, export as exp, instruction, packs, policyreview as review, runner, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -579,3 +579,30 @@ def test_policy_review_round_trip(records, payments, tmp_path):
     flipped = policy.apply([dict(r) for r in records if r["scenario"] == "BUSINESS_BENEFICIARY_ON_CARD"][:1], after)
     # the record already carries the old result, so re-applying needs the original tag back
     assert flipped[0]["policy"]["rule"] == "BUSINESS_BENEFICIARY_ON_CARD"
+
+def test_runner_judges_result_and_reason():
+    A = runner.ActualOutcome
+    ok = {"expected_result": "PASS"}; bad = {"expected_result": "FAIL", "expected_reason_code": "AC01"}; warn = {"expected_result": "WARN"}
+    adapter = {"error_map": {"AC01": ["ERR_BAD_IBAN"]}}
+    assert runner.judge(ok, A("ACCEPTED")) == (True, "")
+    assert runner.judge(ok, A("REJECTED", "X"))[0] is False
+    assert runner.judge(bad, A("REJECTED", "AC01"))[0] and runner.judge(bad, A("REJECTED", "ERR_BAD_IBAN"), adapter)[0] and runner.judge(bad, A("REJECTED"))[0]
+    passed, why = runner.judge(bad, A("REJECTED", "ERR_TIMEOUT"), adapter)
+    assert not passed and "wrong reason" in why
+    assert runner.judge(bad, A("ACCEPTED"))[0] is False and runner.judge(warn, A("WARNING"))[0] and not runner.judge(warn, A("ACCEPTED"))[0]
+
+def test_runner_end_to_end_with_the_example_platform(payments):
+    execute = runner.load_executor(os.path.join(ROOT, "examples", "fake_platform.py") + ":execute")
+    a = adp.load(os.path.join(ADAPTERS, "example_payment_api.yaml"))
+    cases = [r for r in tiers.select(payments, "standard") if r["destination_country"] in ("IN", "DE") and r["rail"] == "wire"]
+    card = runner.run(cases, execute, a, today=datetime.date(2027, 3, 10), run_id="t")
+    assert len(card.results) == len(cases) and 0 < card.passed < len(cases)           # the toy platform catches some defects and misses others
+    by = {r["test_id"]: r for r in card.results}
+    assert by["PAY-CA-DE-wire-AMOUNT_NOT_NUMERIC"]["passed"]                           # rejected, and for the mapped reason
+    assert not by["PAY-CA-DE-wire-PURPOSE_CODE_UNKNOWN"]["passed"]                     # the toy platform lets it through
+    text = card.text()
+    assert text.startswith("Scorecard:") and "Germany - Wire:" in text and "India - Wire:" in text and "failed" in text
+    j = card.to_json()
+    assert j["total"] == len(cases) and {c["name"] for c in j["corridors"]} == {"Germany - Wire", "India - Wire"}
+    boom = runner.run(cases[:2], lambda payload: 1 / 0, a)
+    assert boom.passed == 0 and "ZeroDivisionError" in boom.results[0]["why"]
