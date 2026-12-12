@@ -17,6 +17,7 @@ Every value is synthetic. See [ROADMAP.md](ROADMAP.md) for what comes next.
     python3 -m testdatagen --tier standard --rail wire --country IN --country PH
     python3 -m testdatagen --tier smoke --xml pain.001 --xml pacs.008     # also write XML messages
     python3 -m testdatagen --safe-mode        # reserved test ranges where they exist
+    python3 -m testdatagen materialize --in output --out runs/today       # fresh dates and IDs for a live run
     pytest -q                                 # self-checks on the generated data
 
 The same `--seed` reproduces the same data, byte for byte, on every supported Python version (checked on 3.10
@@ -225,6 +226,23 @@ where they exist: card numbers from widely published processor test ranges, and 
 Canada and Australia. Email aliases always use the reserved `example` domains. No reserved range exists for
 IBANs, account numbers or most countries' mobile numbers, so those stay random; `collision_safe` on each record
 says which is which.
+
+## Running against a live system
+
+The generated data is frozen on purpose: a fixed "today" and fixed identifiers, so it can be version-controlled
+and compared. A live payment engine needs current dates and identifiers it has not seen before, or valid cases
+fail as past-dated or duplicate. `materialize` rewrites both for each run:
+
+    python3 -m testdatagen materialize --in output --out runs/today --xml pain.001
+
+- **Dates.** Each payment case carries an `execution_date_rule` (`today+1bd`, `today-10d`, `today+400d` ...). The
+  date is recomputed from the real date, skipping weekends and the public holidays of the origin and of the
+  payment currency's home country. `--today` sets the date explicitly.
+- **Identifiers.** Payment, instruction and end-to-end IDs and the UETR are fresh per run. A duplicate case keeps
+  the identifiers of the case it duplicates; a case that tests a broken identifier keeps it broken.
+  `--run-id` reproduces a run exactly.
+
+Public holidays are not currency settlement calendars, and rail cut-off times are not modelled.
 
 ## XML and schema validation
 

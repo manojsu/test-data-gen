@@ -1,7 +1,13 @@
 """Command line entry point."""
 import argparse, collections
 
+SUBCOMMANDS = {"materialize": "materialize"}
+
 def main(argv=None):
+    import sys, importlib
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in SUBCOMMANDS:
+        return importlib.import_module("." + SUBCOMMANDS[argv[0]], __package__).main(argv[1:])
     ap = argparse.ArgumentParser(prog="testdatagen", description="Generate ISO 20022 shaped payment test data.")
     ap.add_argument("--out", default="output", help="output directory (default: output)")
     ap.add_argument("--seed", type=int, default=20261211, help="random seed; the same seed reproduces the same data")

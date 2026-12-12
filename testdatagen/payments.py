@@ -100,7 +100,7 @@ def prec(ctx, scenario, pay, ben, expected="PASS", reason="", field="", basis=""
     r = {"test_id": unique_id(tid), **ctx,
          "corridor": f"{oc}-{ctx['source_currency']}>{cc}-{ctx['target_currency']}:{rail}",
          "axis": "payment", "scenario": scenario, "expected_result": expected, "failure_reason": reason, "failed_field": field,
-         "rule_basis": basis, "notes": notes, "payment": pay, "beneficiary": ben}
+         "rule_basis": basis, "notes": notes, "execution_date_rule": "today+1bd", "payment": pay, "beneficiary": ben}
     PAYMENTS.append(r)
     return r
 
@@ -108,9 +108,10 @@ TX = "PmtInf/CdtTrfTxInf/"
 def negatives(ctx, pay, ben, scope):
     """Payment-level negative cases built from one valid payment. scope: 'full' or 'local'."""
     tgt = ctx["target_currency"]; d = decimals(tgt); cc = ctx["destination_country"]
-    def N(sc, path, val, why, basis, field):
+    def N(sc, path, val, why, basis, field, date_rule=None):
         p = copy.deepcopy(pay); setp(p, path, val)
-        prec(ctx, sc, p, copy.deepcopy(ben), "FAIL", why, field, basis)
+        r = prec(ctx, sc, p, copy.deepcopy(ben), "FAIL", why, field, basis)
+        if date_rule: r["execution_date_rule"] = date_rule
     A = ("InstdAmt", "value"); AF = TX + "Amt/InstdAmt"
     whole = pay["InstdAmt"]["value"].split(".")[0]
     # destination-specific: currency precision, purpose, deliverable currency
@@ -139,11 +140,11 @@ def negatives(ctx, pay, ben, scope):
     N("CHARGE_BEARER_SLEV_ON_CROSS_BORDER", ("ChrgBr",), "SLEV", "SLEV (following service level) is not permitted on a CBPR+ cross-border payment", B_CBPR, "PmtInf/ChrgBr")
     N("CHARGE_BEARER_MISSING", ("ChrgBr",), DEL, "Charge bearer is missing (optional in pain.001, mandatory in pacs.008)", B_PLAT, "PmtInf/ChrgBr")
     today = as_of(); D = ("ReqdExctnDt", "Dt"); DF = "PmtInf/ReqdExctnDt/Dt"
-    N("EXECUTION_DATE_IN_PAST", D, (today - datetime.timedelta(days=10)).isoformat(), "Requested execution date is in the past", B_PAY, DF)
-    N("EXECUTION_DATE_NOT_ISO_FORMAT", D, today.strftime("%m/%d/%Y"), "Date must be in ISO format (YYYY-MM-DD)", B_SCHEMA, DF)
-    N("EXECUTION_DATE_IMPOSSIBLE", D, f"{today.year}-02-30", "Date does not exist in the calendar", B_SCHEMA, DF)
-    N("EXECUTION_DATE_MISSING", ("ReqdExctnDt",), DEL, "Requested execution date is missing", B_SCHEMA, "PmtInf/ReqdExctnDt")
-    N("EXECUTION_DATE_TOO_FAR_AHEAD", D, (today + datetime.timedelta(days=400)).isoformat(), "Requested execution date is more than a year ahead", B_PLAT, DF)
+    N("EXECUTION_DATE_IN_PAST", D, (today - datetime.timedelta(days=10)).isoformat(), "Requested execution date is in the past", B_PAY, DF, "today-10d")
+    N("EXECUTION_DATE_NOT_ISO_FORMAT", D, today.strftime("%m/%d/%Y"), "Date must be in ISO format (YYYY-MM-DD)", B_SCHEMA, DF, "today as %m/%d/%Y")
+    N("EXECUTION_DATE_IMPOSSIBLE", D, f"{today.year}-02-30", "Date does not exist in the calendar", B_SCHEMA, DF, "literal")
+    N("EXECUTION_DATE_MISSING", ("ReqdExctnDt",), DEL, "Requested execution date is missing", B_SCHEMA, "PmtInf/ReqdExctnDt", "none")
+    N("EXECUTION_DATE_TOO_FAR_AHEAD", D, (today + datetime.timedelta(days=400)).isoformat(), "Requested execution date is more than a year ahead", B_PLAT, DF, "today+400d")
     E = TX + "PmtId/EndToEndId"; U = TX + "PmtId/UETR"; uetr = pay["PmtId"]["UETR"]
     N("END_TO_END_ID_MISSING", ("PmtId", "EndToEndId"), DEL, "End-to-end identification is missing", B_SCHEMA, E)
     N("END_TO_END_ID_TOO_LONG", ("PmtId", "EndToEndId"), "E" * 36, "End-to-end identification longer than 35 characters", B_SCHEMA, E)

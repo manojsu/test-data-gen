@@ -1,11 +1,11 @@
 """Self-checks on the generated data set. Run with:  pytest -q"""
-import hashlib, json, os, re, subprocess, sys
+import datetime, hashlib, json, os, re, subprocess, sys
 
 import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import build, instruction, payments as paymod, policy, reasons, refdata, screening, tiers, xmlout
+from testdatagen import build, instruction, materialize as mat, payments as paymod, policy, reasons, refdata, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -335,3 +335,37 @@ def test_a_block_does_not_depend_on_what_was_generated_before_it(records):
     iban_cases("FR", "France", "wire")
     assert core.RECORDS[0]["beneficiary"] == want
     core.reset()
+
+def test_materialize_restamps_dates_and_identifiers(payments):
+    today = datetime.date(2027, 3, 10)                                     # a Wednesday
+    std = tiers.select(payments, "standard")
+    a, rep = mat.materialize(std, today, "run-a"); b, _ = mat.materialize(std, today, "run-b"); a2, _ = mat.materialize(std, today, "run-a")
+    assert a == a2 and rep["cases"] == len(std)                           # a fixed run ID reproduces the run
+    orig = {r["test_id"]: r for r in std}; other = {r["test_id"]: r for r in b}
+    seen = set()
+    for r in a:
+        o = orig[r["test_id"]]; sc = r["scenario"]; pay = r["payment"]
+        if sc == "VALID_PAYMENT":
+            d = datetime.date.fromisoformat(pay["ReqdExctnDt"]["Dt"])
+            assert today < d <= today + datetime.timedelta(days=7) and d.weekday() < 5, r["test_id"]
+            uetr = pay["PmtId"]["UETR"]
+            assert uetr != o["payment"]["PmtId"]["UETR"] and uetr != other[r["test_id"]]["payment"]["PmtId"]["UETR"]
+            assert uetr not in seen; seen.add(uetr)
+        if sc == "EXECUTION_DATE_IN_PAST": assert datetime.date.fromisoformat(pay["ReqdExctnDt"]["Dt"]) < today
+        if sc == "EXECUTION_DATE_IMPOSSIBLE": assert pay["ReqdExctnDt"]["Dt"] == o["payment"]["ReqdExctnDt"]["Dt"]
+        if sc.startswith("UETR_NOT") or sc.startswith("UETR_UPPER"): assert pay["PmtId"]["UETR"] == o["payment"]["PmtId"]["UETR"]
+        if sc == "END_TO_END_ID_TOO_LONG": assert len(pay["PmtId"]["EndToEndId"]) == 36
+        if sc == "LIFECYCLE_DUPLICATE_SUBMISSION":
+            first = next(x for x in a if x["test_id"] == r["duplicate_of"])
+            assert pay["PmtId"] == first["payment"]["PmtId"] != o["payment"]["PmtId"]
+    for r in a:                                                           # still agrees with the schema
+        assert _pain001_valid(r) == (r["rule_basis"] != SCHEMA), r["test_id"]
+
+def test_materialize_skips_public_holidays():
+    cal = mat.Calendar(["CA"], 2026)
+    if mat._holidays is None: pytest.skip("holidays library not installed")
+    d = cal.shift(datetime.date(2026, 12, 24), 1)                          # Thursday before Christmas
+    assert d > datetime.date(2026, 12, 25) and d.weekday() < 5 and cal.is_business_day(d)
+    assert mat.resolve_date("today-10d", datetime.date(2027, 3, 10), cal) == "2027-02-28"
+    assert mat.resolve_date("today as %m/%d/%Y", datetime.date(2027, 3, 10), cal) == "03/10/2027"
+    assert mat.resolve_date("literal", datetime.date(2027, 3, 10), cal) is None

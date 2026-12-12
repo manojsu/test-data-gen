@@ -8,3 +8,5 @@ phonenumbers==9.0.45
 countryinfo==0.1.2
 PyYAML==6.0.2
 xmlschema==4.3.2
+# Used only by "materialize" for public-holiday calendars; not part of the deterministic output.
+holidays>=0.45
