@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+# Your own bank directory extract (usually licensed): never commit
+directory/*.csv

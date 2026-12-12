@@ -14,6 +14,10 @@ def bic_negs(cc, cname, rail, base, conf, extra):
         ("BIC_UNKNOWN_COUNTRY_CODE", bic[:4] + "ZZ" + bic[6:], "BIC country code ZZ is not an ISO 3166 country", B_BIC),
         ("BIC_COUNTRY_MISMATCH", "DEUTDEFF" if other == "DE" else "BNPAFRPP", f"Bank BIC is in {other}, not in destination country {cc}", B_PLAT)]:
         neg(cc, cname, rail, base, conf, sc, P_BIC, v, why, basis, extra=extra)
+    ghost = "ZYXW" + bic[4:6] + "2A"
+    if all(b["bic"][:8] != ghost for b in REF.get(bic[4:6], [])):
+        neg(cc, cname, rail, base, conf, "BIC_NOT_IN_DIRECTORY", P_BIC, ghost, "BIC is well formed but is not a registered bank", B_DIR,
+            notes="Assumed unassigned; confirm against your BIC directory.", extra=extra)
 
 def acct_negs_generic(cc, cname, rail, base, conf, extra):
     for sc, path, v, why, basis in [
@@ -87,6 +91,8 @@ def local_cases(cc, cname, rail):
     f = LOCAL[cc]
     def build(kind, eleven=False):
         s = f()
+        d = directory_member(cc, s["clr"][1]) if s["clr"] else None
+        if d: s.update(mmb=d["member_id"], bic=d["bic"] or None, bname=d["name"], src="your directory extract: clearing code and bank match")
         othr = {"Id": s["acct"], "SchmeNm": {s["scheme"][0]: s["scheme"][1]}}
         b = {"Cdtr": party(cc, cname, kind), "CdtrAcct": {"Id": {"Othr": othr}, "Ccy": CCY[cc]}, "CdtrAgt": {"FinInstnId": {}}}
         src = s["src"] or ("synthetic clearing code" if s["clr"] else "synthetic")

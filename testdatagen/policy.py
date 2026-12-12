@@ -35,6 +35,7 @@ def resolve(policy, r):
     return name, rule
 
 def stage(basis):
+    if basis.startswith("Sanctions screening"): return "screening"
     return "schema" if basis == B_SCHEMA else "policy" if basis.startswith(PLATFORM) else "name_check" if basis == B_NAME else "business_validation"
 
 def apply(records, policy=None):

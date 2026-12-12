@@ -16,6 +16,7 @@ Every value is synthetic. See [ROADMAP.md](ROADMAP.md) for what comes next.
     python3 -m testdatagen --tier smoke       # a few hundred cases for every pull request
     python3 -m testdatagen --tier standard --rail wire --country IN --country PH
     python3 -m testdatagen --tier smoke --xml pain.001 --xml pacs.008     # also write XML messages
+    python3 -m testdatagen --safe-mode        # reserved test ranges where they exist
     pytest -q                                 # self-checks on the generated data
 
 The same `--seed` reproduces the same data on the same Python version with the pinned libraries. Output
@@ -26,9 +27,9 @@ too if you compare data sets across machines.
 
 | Tier | Beneficiary cases | Payment cases | What it holds | When to run |
 |---|---|---|---|---|
-| `smoke` | 669 | 550 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
-| `standard` | 4,224 | 2,024 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
-| `full` | 34,239 | 8,893 | All countries, all rails | Nightly, or when reference data changes |
+| `smoke` | 770 | 658 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
+| `standard` | 4,553 | 2,384 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
+| `full` | 34,883 | 9,253 | All countries, all rails | Nightly, or when reference data changes |
 
 Each record carries the lowest tier it belongs to. The priority list is a starting point for a Canadian sender;
 replace it with your own top corridors.
@@ -44,6 +45,8 @@ replace it with your own top corridors.
 | `config/origins.yaml` | Origin countries, their funding currencies and banks, correspondent banks, and the generator's "today" |
 | `schemas/` | Official ISO 20022 XSDs for pain.001.001.09 and pacs.008.001.08 |
 | `reference/banks.json` | Real banks (name and BIC) used in positive cases, up to 6 per country |
+| `reference/watchlist.json` | Invented watchlist for screening tests |
+| `directory/` | Optional: your own bank directory extract (see `directory/README.md`) |
 | `build_reference.py` | Rebuilds `reference/banks.json` from the source snapshot |
 | `tests/` | Self-checks, run in CI on every push |
 | `output/` | Generated files (not committed): `beneficiaries.json/.csv`, `payments.json/.csv`, `corridors.csv`, `coverage.csv`, `skipped.csv`, and `xml/` when requested |
@@ -54,13 +57,13 @@ replace it with your own top corridors.
 
 | Rail | Positive | Negative | Warning |
 |---|---|---|---|
-| wire | 3,136 | 11,147 | 0 |
-| bank_account | 2,144 | 6,258 | 218 |
+| wire | 3,196 | 11,569 | 60 |
+| bank_account | 2,144 | 6,360 | 218 |
 | card | 1,281 | 4,282 | 0 |
 | wallet | 1,040 | 4,733 | 0 |
 
 Validation axes: account and beneficiary bank, party (name, address, currency), identification (individual
-versus business), card, wallet, alias and name match. Party cases run on the wire rail for every country, on all
+versus business), card, wallet, alias, name match and screening. Party cases run on the wire rail for every country, on all
 four rails for priority destinations, and on one further rail (rotating) elsewhere, so every party scenario is
 exercised on every rail. Identification cases run on wire everywhere and on bank_account for about half.
 
@@ -70,17 +73,18 @@ exercised on every rail. Identification cases run on wire everywhere and on bank
 - `tier`: `smoke`, `standard` or `full`
 - `destination_country`, `country_name`, `currency`, `rail`
 - `archetype`: the class of rules the destination and rail fall under (see below)
-- `axis`: what is being validated: `account_and_agent`, `party`, `identification`, `card`, `wallet`, `alias` or `name_match`
+- `axis`: what is being validated: `account_and_agent`, `party`, `identification`, `card`, `wallet`, `alias`, `name_match` or `screening` (payment cases add `payment`, `corridor` and `lifecycle`)
 - `beneficiary_type`: `individual` or `business`
 - `scenario`: what the case exercises, e.g. `IBAN_CHECK_DIGITS_INVALID`
 - `expected_result`: `PASS`, `FAIL`, or `WARN` (accepted only after the payer confirms, e.g. a close name match)
 - `expected_reason_code`, `expected_reason_name`: the ISO 20022 status reason code expected on rejection, e.g. `AC01`
-- `rejection_stage`: where the rejection is expected: `schema`, `business_validation`, `policy` or `name_check`
+- `rejection_stage`: where the rejection is expected: `schema`, `business_validation`, `policy`, `name_check` or `screening`
 - `failure_reason`: plain-language reason (negative cases)
 - `failed_field`: ISO element path, e.g. `CdtrAcct/Id/IBAN`
 - `rule_basis`: where the rule comes from (see below)
 - `confidence`: `high`, `medium` or `generic` (see below)
 - `policy`: for policy-dependent cases, the rule that decided the outcome and whether you have confirmed it
+- `collision_safe`: true when the identifying value comes from a range reserved for testing
 - `notes`, plus `bank_reference` / `card_network` / `wallet_provider` / `name_match` where relevant
 - `beneficiary`: `Cdtr`, `CdtrAcct`, `CdtrAgt` blocks using pain.001 / pacs.008 element names
 
@@ -116,7 +120,9 @@ exercised on every rail. Identification cases run on wire everywhere and on bank
 | Alias scheme rule | Key format of an alias scheme (Pix, UPI ...) |
 | Name-matching scheme (CoP/VoP) | Outcome a payee-verification service would typically return |
 | ISO code list (3166 country / 4217 currency) | Well-formed code that is not in the code list (passes the schema pattern) |
-| Payment business rule | Amount, date or precision rule that the schema cannot express |
+| Payment business rule | Amount, date, precision or duplicate rule that the schema cannot express |
+| Bank directory lookup | Well-formed bank identifier that is not a registered bank |
+| Sanctions screening (synthetic watchlist) | Hit or possible hit against `reference/watchlist.json` |
 | Platform policy - verify | Decided by `config/policy.yaml`, using a default you have not yet confirmed |
 | Platform policy | Decided by `config/policy.yaml`, using a rule you marked `confirmed: true` |
 
@@ -164,6 +170,59 @@ corridor pair instead of 144). Set `coverage: full` in `config/corridors.yaml` f
 `config/corridors.yaml` states what each rail supports. Payments outside those limits become corridor negatives:
 an amount tier the rail does not carry, a target currency the rail does not pay out, a rail not offered to a
 destination, an origin that is switched off, and a payment whose destination is the origin country.
+
+## Lifecycle
+
+Every payment case carries a `lifecycle` block: the outcome, the status sequence the payer should see, and the
+messages involved. A valid payment completes as `ACTC, ACCP, ACSP, ACCC`; a schema failure is `RJCT` straight
+away; a business or policy failure is `ACTC, RJCT` with the reason code.
+
+Lifecycle cases, generated on the wire rail for the priority destinations, cover what happens after acceptance:
+
+| Case | Outcome | Messages after acceptance |
+|---|---|---|
+| Returns: account closed, blocked or not found, beneficiary deceased, name mismatch, regulatory, no reason | `RETURNED` | pacs.004 with `AC04`, `AC06`, `AC01`, `MD07`, `BE01`, `RR04`, `MS03` |
+| Rejected by the next bank | `REJECTED_DOWNSTREAM` | pain.002 `RJCT` `AG01` |
+| Held, then released | `COMPLETED` | `PDNG` before `ACSP` |
+| Recall accepted | `CANCELLED_AND_RETURNED` | camt.056, camt.029 `CNCL`, pacs.004 `FOCR` |
+| Recall refused after credit | `CANCELLATION_REFUSED` | camt.056, camt.029 `RJCR` |
+| Duplicate | `REJECTED` | Second submission with the same end-to-end ID and UETR, `DUPL` |
+
+Returns and recalls depend on the far end. To drive them, each such case carries a token like `SIM-RETURN-AC04`
+at the start of its remittance information (also in `lifecycle.simulator_trigger`); a stub standing in for the
+beneficiary bank can key on it. The token convention is this generator's own, not a standard.
+
+## Screening
+
+`reference/watchlist.json` is an invented watchlist: two individuals, two companies, a bank, a place and a
+vessel, with aliases. None is real. Load it into the screening engine of your test environment. Screening cases
+(priority destinations, wire rail) then state `HIT` (rejected, `RR04`), `POSSIBLE_HIT` (an alert, `WARN`) or
+`NO_HIT`:
+
+- beneficiary name: exact, case, punctuation and title, name order, listed alias, one-character typo, spelling
+  variant, and an unrelated person with the same surname;
+- company name: exact, legal form removed, extra words, and a benign lookalike;
+- listed town in the address, listed beneficiary bank, listed payer;
+- remittance text naming a listed vessel or company, and benign text that resembles one.
+
+Fuzzy-matching thresholds differ between engines, so `POSSIBLE_HIT` expectations are typical, not guaranteed.
+
+## Bank directory
+
+Positive cases name real banks where a reference is available (caveat 1). To use your own reference data, put
+an extract in `directory/banks.csv` (format in `directory/README.md`; the file is ignored by git). Its banks
+replace the built-in ones for the countries it covers, and where it carries clearing codes, bank-account cases
+use a real code and its bank together.
+
+`BIC_NOT_IN_DIRECTORY` cases are well formed but assumed unassigned, to test the lookup itself.
+
+## Safe mode
+
+Format-valid random numbers can coincide with real ones. `--safe-mode` switches to ranges reserved for testing
+where they exist: card numbers from widely published processor test ranges, and mobile numbers for the US,
+Canada and Australia. Email aliases always use the reserved `example` domains. No reserved range exists for
+IBANs, account numbers or most countries' mobile numbers, so those stay random; `collision_safe` on each record
+says which is which.
 
 ## XML and schema validation
 
@@ -269,14 +328,14 @@ those expectations are typical, not guaranteed. UK cases carry the CoP response 
    To use your own list, put `bic_overrides.json` (`{"KE": ["XXXXKENX"]}`) in the directory you run from.
 2. **Cards and wallets in ISO 20022.** There is no native PAN element; PAN is carried in `CdtrAcct/Id/Othr` with
    proprietary scheme `PAN`. Wallets and aliases use `CdtrAcct/Prxy`. Remap if your schema differs.
-3. **Synthetic numbers can collide with real ones.** PANs, IBANs and phone numbers are random but format-valid.
-   Use only in non-production environments.
+3. **Synthetic numbers can collide with real ones.** Use only in non-production environments, and see Safe mode.
 4. **Restricted destinations** come from `restricted_destinations` in `config/policy.yaml` (default KP, IR, CU, SY).
    Every case for them expects rejection. Keep the list in step with your compliance rules; regional and
    sectoral sanctions are not modelled.
-5. **Not covered yet:** sanctions name screening, duplicate checks, payment status and return flows, and
-   per-partner mandatory fields beyond purpose of payment. Purpose codes use the ISO list; local lists (UAE,
-   India ...) are not modelled.
+5. **Simulated, not observed.** Lifecycle and screening expectations describe what should happen; producing
+   them needs a stub for the far end and the synthetic watchlist loaded. Reason codes are a best mapping.
+6. **Not covered:** local purpose-code lists (UAE, India ...), regulatory reporting fields, FX rates and quotes,
+   fees, batch files with several payments, direct debits, and status or return messages as XML.
 
 ## Rebuild the bank reference
 

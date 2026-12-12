@@ -112,12 +112,31 @@ try:
     REF = json.load(open(os.path.join(ROOT, "reference", "banks.json"), encoding="utf-8"))["banks"]
 except Exception:
     REF = {}
+def load_directory(path):
+    """Optional user-supplied bank directory extract (see directory/README.md). Returns {country: [rows]}."""
+    out = {}
+    if not os.path.exists(path): return out
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            row = {k.strip(): (v or "").strip() for k, v in row.items() if k}
+            cc = row.get("country", "").upper()
+            if cc and row.get("name") and (row.get("bic") or row.get("member_id")):
+                out.setdefault(cc, []).append({"bic": row.get("bic", "").upper(), "name": row["name"], "selection": "directory",
+                                               "clearing_system": row.get("clearing_system", "").upper(), "member_id": row.get("member_id", "")})
+    return out
+DIRECTORY = load_directory(os.path.join(ROOT, "directory", "banks.csv"))
+for _cc, _rows in DIRECTORY.items():
+    if any(r["bic"] for r in _rows): REF[_cc] = [r for r in _rows if r["bic"]]
+def directory_member(cc, clearing_system):
+    """A bank from the user's directory extract that has a member ID in the given clearing system, or None."""
+    rows = [r for r in DIRECTORY.get(cc, []) if r["member_id"] and r["clearing_system"] == clearing_system]
+    return R.choice(rows) if rows else None
 def pick_bank(cc, eleven=False):
     """returns (bic, bank_name_or_None, source_label). Real banks come from reference/banks.json."""
     if BIC_OVR.get(cc): return R.choice(BIC_OVR[cc]), None, "override file"
     if REF.get(cc):
         b = R.choice(REF[cc])
-        lab = "real bank (curated)" if b["selection"] == "curated" else "real bank (auto-selected from 2019 snapshot, unverified)"
+        lab = {"curated": "real bank (curated)", "directory": "real bank (your directory extract)"}.get(b["selection"], "real bank (auto-selected from 2019 snapshot, unverified)")
         return b["bic"] + ("XXX" if eleven else ""), b["name"], lab
     return syn_bic(cc, eleven), None, "synthetic (no reference bank for this country)"
 

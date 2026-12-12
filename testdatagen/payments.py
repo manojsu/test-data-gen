@@ -9,6 +9,7 @@ import datetime
 import yaml
 from .core import *
 from .refdata import POOLS, STREETS, postcode
+from . import lifecycle, screening
 
 ZERO_DECIMAL = set("BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF".split())
 THREE_DECIMAL = set("BHD IQD JOD KWD LYD OMR TND".split())
@@ -229,4 +230,7 @@ def build(bases, archetype_of, priority):
                     if i == 0:
                         if rail == "wire" or cc in pri[:5]: negatives(ctx, pay, ben, "full" if cc in pri else "local")
                         if cc in pri: corridor_negatives(ctx, pay, ben)
+                        if cc in pri and rail == "wire":
+                            lifecycle.cases(ctx, pay, ben, prec)
+                            screening.payment_cases(ctx, pay, ben, prec)
     return PAYMENTS

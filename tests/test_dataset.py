@@ -1,11 +1,11 @@
 """Self-checks on the generated data set. Run with:  pytest -q"""
-import hashlib, os, re, subprocess, sys
+import hashlib, json, os, re, subprocess, sys
 
 import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import build, instruction, payments as paymod, policy, reasons, tiers, xmlout
+from testdatagen import build, instruction, payments as paymod, policy, reasons, refdata, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -151,7 +151,7 @@ def test_every_failure_has_a_known_reason_code(records):
     for r in records:
         if r["expected_result"] == "FAIL":
             assert r["expected_reason_code"] in reasons.CODES and r["expected_reason_code"] != "NARR", r["test_id"]
-            assert r["rejection_stage"] in ("schema", "business_validation", "policy", "name_check"), r["test_id"]
+            assert r["rejection_stage"] in ("schema", "business_validation", "policy", "name_check", "screening"), r["test_id"]
         else:
             assert r["expected_reason_code"] == "", r["test_id"]
 
@@ -252,3 +252,65 @@ def test_corridor_rules_come_from_config(payments):
             rc = paymod.corridors()["rails"][r["rail"]]
             assert r["amount_tier"] in rc["amount_tiers"] and r["beneficiary_type"] in rc["beneficiary_types"], r["test_id"]
         assert r["corridor"] == f"{r['origin_country']}-{r['source_currency']}>{r['destination_country']}-{r['target_currency']}:{r['rail']}"
+
+def test_every_payment_has_a_lifecycle(payments):
+    for r in payments:
+        life = r["lifecycle"]
+        assert life["outcome"] and life["status_sequence"] and life["messages"], r["test_id"]
+        if r["axis"] in ("payment", "corridor"):
+            if r["expected_result"] == "PASS": assert life["status_sequence"][-1] == "ACCC", r["test_id"]
+            else: assert life["status_sequence"][-1] == "RJCT", r["test_id"]
+            if r["rejection_stage"] == "schema": assert life["status_sequence"] == ["RJCT"], r["test_id"]
+
+def test_lifecycle_cases_cover_returns_recalls_and_duplicates(payments):
+    life = [r for r in payments if r["axis"] == "lifecycle"]
+    assert {r["lifecycle"]["outcome"] for r in life} >= {"RETURNED", "REJECTED_DOWNSTREAM", "COMPLETED", "CANCELLED_AND_RETURNED", "CANCELLATION_REFUSED", "REJECTED"}
+    for r in life:
+        trig = r["lifecycle"].get("simulator_trigger")
+        if trig: assert r["payment"]["RmtInf"]["Ustrd"][0].startswith(trig) and len(r["payment"]["RmtInf"]["Ustrd"][0]) <= 140
+        if r["lifecycle"]["outcome"] == "RETURNED":
+            assert r["expected_result"] == "PASS" and r["lifecycle"]["messages"][-1]["type"] == "pacs.004"
+    by_id = {r["test_id"]: r for r in payments}
+    dups = [r for r in life if r["scenario"] == "LIFECYCLE_DUPLICATE_SUBMISSION"]
+    assert dups
+    for r in dups:
+        assert r["expected_reason_code"] == "DUPL" and by_id[r["duplicate_of"]]["payment"]["PmtId"] == r["payment"]["PmtId"]
+
+def test_screening_cases_match_the_synthetic_watchlist(records, payments):
+    wl = screening.watchlist()
+    want = {"HIT": "FAIL", "POSSIBLE_HIT": "WARN", "NO_HIT": "PASS"}
+    cases = [r for r in records + payments if r["axis"] == "screening"]
+    assert {r["screening"]["expected"] for r in cases} == set(want)
+    for r in cases:
+        sc = r["screening"]
+        assert r["expected_result"] == want[sc["expected"]], r["test_id"]
+        if sc["expected"] == "HIT":
+            assert r["expected_reason_code"] == "RR04" and r["rejection_stage"] == "screening"
+            names = [wl[sc["watchlist_id"]]["name"]] + wl[sc["watchlist_id"]]["aliases"]
+            text = json.dumps(r.get("payment", {}), ensure_ascii=False) + json.dumps(r["beneficiary"], ensure_ascii=False)
+            norm = lambda t: re.sub(r"[^a-z]", "", t.lower())
+            assert any(norm(n) in norm(text) or all(norm(w) in norm(text) for w in n.split()) for n in names), r["test_id"]
+
+def test_directory_negative_and_loader(records, tmp_path):
+    ghosts = [r for r in records if r["scenario"] == "BIC_NOT_IN_DIRECTORY"]
+    assert ghosts and all(r["expected_reason_code"] == "RC01" and r["rule_basis"] == "Bank directory lookup" for r in ghosts)
+    f = tmp_path / "banks.csv"
+    f.write_text("country,bic,name,clearing_system,member_id\nus,chasus33,Chase,USABA,021000021\nGB,,No Bic Bank,GBDSC,401234\nFR,,,,\n")
+    d = refdata.load_directory(str(f))
+    assert d["US"][0] == {"bic": "CHASUS33", "name": "Chase", "selection": "directory", "clearing_system": "USABA", "member_id": "021000021"}
+    assert d["GB"][0]["member_id"] == "401234" and "FR" not in d
+    assert refdata.load_directory(str(tmp_path / "missing.csv")) == {}
+
+def test_safe_mode_uses_reserved_ranges(tmp_path):
+    out = tmp_path / "safe"
+    subprocess.run([sys.executable, "-m", "testdatagen", "--safe-mode", "--tier", "standard", "--country", "US", "--country", "IN", "--out", str(out)],
+                   cwd=ROOT, check=True, capture_output=True)
+    recs = json.loads((out / "beneficiaries.json").read_text())
+    cards = [r for r in recs if r["rail"] == "card" and r["scenario"].startswith("VALID_") and r["axis"] == "card"]
+    assert cards
+    for r in cards:
+        assert r["beneficiary"]["CdtrAcct"]["Id"]["Othr"]["Id"][:6] in ("411111", "555555", "222300") and r["collision_safe"] is True
+    us = [r for r in recs if r["destination_country"] == "US" and r["scenario"] == "VALID_MOBILE_WALLET"]
+    assert us and all(r["beneficiary"]["CdtrAcct"]["Prxy"]["Id"].startswith("+120255501") and r["collision_safe"] for r in us)
+    india = [r for r in recs if r["destination_country"] == "IN" and r["scenario"] == "VALID_MOBILE_WALLET"]
+    assert india and not any(r["collision_safe"] for r in india)      # no reserved range exists for India

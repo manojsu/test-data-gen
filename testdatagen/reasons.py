@@ -26,6 +26,8 @@ CODES = {
 
 # (axis or None, scenario pattern, code); first match wins.
 RULES = [
+ ("screening", r".", "RR04"),
+ ("lifecycle", r"DUPLICATE", "DUPL"),
  ("corridor", r"AMOUNT_TIER", "AM02"),
  ("corridor", r"CURRENCY", "AM03"),
  ("corridor", r".", "AG03"),

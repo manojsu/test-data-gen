@@ -31,6 +31,7 @@ def seed(n):
 RECORDS = []; PAYMENTS = []; SEQ = collections.Counter(); COVER = {}
 CCY = {}; COVER_SCHEME = {}; SKIPPED = []; ARCH = {}
 CTX = {"axis": ""}
+SAFE = {"on": False}     # safe mode: use reserved test ranges where they exist
 def reset():
     for x in (RECORDS, PAYMENTS, SKIPPED): del x[:]
     for x in (SEQ, COVER, CCY, COVER_SCHEME, ARCH): x.clear()
@@ -64,6 +65,7 @@ B_LEI = "ISO 17442 (LEI)"
 B_ALIAS = "Alias scheme rule"
 B_CODES = "ISO code list (3166 country / 4217 currency)"
 B_PAY = "Payment business rule"
+B_DIR = "Bank directory lookup"
 B_NAME = "Name-matching scheme (CoP/VoP)"
 P_ID = ("Cdtr", "Id")
 

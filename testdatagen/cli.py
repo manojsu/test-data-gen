@@ -9,6 +9,7 @@ def main(argv=None):
     ap.add_argument("--rail", action="append", choices=["wire", "bank_account", "card", "wallet"], help="limit to a rail (repeatable)")
     ap.add_argument("--country", action="append", help="limit to a destination country code (repeatable)")
     ap.add_argument("--xml", action="append", choices=["pain.001", "pacs.008"], help="also write payment cases as XML messages (repeatable)")
+    ap.add_argument("--safe-mode", action="store_true", help="use reserved test ranges where they exist (card numbers; US, CA and AU mobile numbers)")
     args = ap.parse_args(argv)
     from . import build, tiers, writers
     from .core import PAYMENTS
@@ -19,7 +20,7 @@ def main(argv=None):
             want = {c.upper() for c in args.country}
             rs = [r for r in rs if r["destination_country"] in want]
         return rs
-    records = pick(build.build(args.seed)); payments = pick(PAYMENTS)
+    records = pick(build.build(args.seed, safe=args.safe_mode)); payments = pick(PAYMENTS)
     writers.write(args.out, records); writers.write_payments(args.out, payments)
     ncor = writers.write_corridors(args.out, payments)
     if args.xml: print(f"{writers.write_xml(args.out, payments, args.xml)} XML messages written to {args.out}/xml")

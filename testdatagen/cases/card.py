@@ -7,7 +7,10 @@ from ..records import *
 def pan(prefix, length):
     body = prefix + digits(length - len(prefix) - 1)
     return body + luhn.calc_check_digit(body)
+SAFE_BINS = [("VISA", "411111"), ("MASTERCARD", "555555"), ("MASTERCARD", "222300")]     # widely published processor test ranges
 def card_nets(cc):
+    if SAFE["on"]:
+        return [(net, (lambda b=b: pan(b, 16))) for net, b in SAFE_BINS]
     nets = [("VISA", lambda: pan("4" + nzdigits(5), 16)),
             ("MASTERCARD", lambda: pan(str(R.randint(510000, 559999)), 16)),
             ("MASTERCARD", lambda: pan(str(R.randint(222100, 272099)), 16))]

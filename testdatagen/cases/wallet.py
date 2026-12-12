@@ -10,7 +10,11 @@ WALLETS = {"KE": "M-PESA", "TZ": "M-Pesa", "UG": "MTN MoMo", "GH": "MTN MoMo", "
  "MZ": "M-Pesa", "ET": "telebirr", "EG": "Vodafone Cash", "NP": "eSewa", "KH": "Wing", "MM": "Wave Money", "BR": "PicPay",
  "MX": "Mercado Pago", "AR": "Mercado Pago", "CO": "Nequi", "PE": "Yape", "HK": "AlipayHK", "SG": "GrabPay", "KR": "KakaoPay", "JP": "PayPay"}
 MOB = (pn.PhoneNumberType.MOBILE, pn.PhoneNumberType.FIXED_LINE_OR_MOBILE)
+# Numbers reserved for fictional or test use, used in safe mode. Elsewhere no reserved range is published.
+SAFE_MOBILE = {"US": lambda: ("1", "20255501" + digits(2)), "CA": lambda: ("1", "41655501" + digits(2)),
+               "AU": lambda: ("61", R.choice(["491570006", "491570156", "491570157", "491570158", "491570159"]))}
 def mobile(cc):
+    if SAFE["on"] and cc in SAFE_MOBILE: return SAFE_MOBILE[cc]()
     ex = pn.example_number_for_type(cc, pn.PhoneNumberType.MOBILE)
     if ex is None: return None
     nat = str(ex.national_number); lead = "0" * (ex.number_of_leading_zeros or 1) if ex.italian_leading_zero else ""
