@@ -9,6 +9,17 @@ reason code for every failure. It produces two data sets:
 
 Every value is synthetic. See [ROADMAP.md](ROADMAP.md) for what comes next.
 
+> **New to payments or ISO 20022?** Read the [five-minute primer](docs/PAYMENTS_101.md) first. It translates
+> `CdtrAgt`, `pacs.008`, corridors and reason codes into plain English, using two real cases from this data.
+
+| If you want to | Start with |
+|---|---|
+| Understand what a case tests | `python3 -m testdatagen explain <test id>`, or open `output/explorer.html` |
+| Get the cases for one job | `python3 -m testdatagen pack --list` |
+| Send the cases to your own API | An adapter and `export` or `run` (see below) |
+| Run them in CI | `--tier smoke`, then `materialize` or `run` for a live system |
+| Get platform rules signed off | `python3 -m testdatagen policy export` |
+
 ## Quick start
 
     pip install -r requirements.txt
@@ -104,9 +115,9 @@ stand-in you can run to see it work.
 
 | Tier | Beneficiary cases | Payment cases | What it holds | When to run |
 |---|---|---|---|---|
-| `smoke` | 770 | 658 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
-| `standard` | 4,553 | 2,384 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
-| `full` | 34,883 | 9,253 | All countries, all rails | Nightly, or when reference data changes |
+| `smoke` | 824 | 803 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
+| `standard` | 4,943 | 2,866 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
+| `full` | 37,925 | 9,735 | All countries, all rails | Nightly, or when reference data changes |
 
 Each record carries the lowest tier it belongs to. The priority list is a starting point for a Canadian sender;
 replace it with your own top corridors.
@@ -115,7 +126,10 @@ replace it with your own top corridors.
 
 | Path | What it is |
 |---|---|
-| `testdatagen/` | The generator package: `refdata`, `identifiers`, `schemes`, `cases/` (one module per validation axis), `tiers`, `writers`, `cli` |
+| `testdatagen/` | The package: case generation (`cases/`, `payments`, `crossboundary`, `lifecycle`, `screening`), rules and policy (`rules`, `policy`, `reasons`), the plain-language layer (`describe`, `explain`, `explorer`), and tools (`materialize`, `adapter`, `export`, `packs`, `policyreview`, `runner`) |
+| `docs/PAYMENTS_101.md` | Primer for testers new to payments |
+| `config/adapters/` | Example payload adapters for your own API |
+| `examples/` | A stand-in platform for trying the runner |
 | `config/tiers.json` | Priority destinations for the standard tier |
 | `config/policy.yaml` | Platform policy: decisions and reason codes for everything standards do not decide |
 | `config/corridors.yaml` | What each rail supports (currencies, sender and beneficiary types, amount tiers), where a rail is unavailable, and pairwise or full coverage |
@@ -379,7 +393,7 @@ Swift publishes through MyStandards without a free machine-readable rule set. Tr
 
 ## Policy and reason codes
 
-Standards do not decide everything. About 6,700 cases depend on how your platform behaves: whether a business
+Standards do not decide everything. About 8,000 cases depend on how your platform behaves: whether a business
 may be paid to a card, whether a beneficiary may live outside the destination country, which destinations are
 served. `config/policy.yaml` resolves each of them to reject, accept or warn:
 

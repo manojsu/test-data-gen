@@ -606,3 +606,18 @@ def test_runner_end_to_end_with_the_example_platform(payments):
     assert j["total"] == len(cases) and {c["name"] for c in j["corridors"]} == {"Germany - Wire", "India - Wire"}
     boom = runner.run(cases[:2], lambda payload: 1 / 0, a)
     assert boom.passed == 0 and "ZeroDivisionError" in boom.results[0]["why"]
+
+def test_the_primer_quotes_real_cases(records, payments):
+    """docs/PAYMENTS_101.md walks through real cases; keep it true when the data changes."""
+    text = open(os.path.join(ROOT, "docs", "PAYMENTS_101.md"), encoding="utf-8").read()
+    by = {r["test_id"]: r for r in records + payments}
+    ids = {t for t in re.findall(r"`([^`\n]+)`", text) if re.match(r"^(PAY-[A-Z]{2}-)?[A-Z]{2}-(wire|bank_account|card|wallet)-", t)}
+    assert len(ids) >= 3 and all(i in by for i in ids), ids - set(by)
+    ok = by["PAY-CA-IN-wire-VALID_PAYMENT-CAD-INR-I2I-small-SHAR"]
+    for v in (ok["payment"]["PmtId"]["UETR"], ok["payment"]["InstdAmt"]["value"], ok["payment"]["Dbtr"]["Nm"], ok["beneficiary"]["Cdtr"]["Nm"],
+              ok["beneficiary"]["CdtrAgt"]["FinInstnId"]["ClrSysMmbId"]["MmbId"], ok["payment"]["RmtInf"]["Ustrd"][0]):
+        assert v in text, v
+    for tid in ("IN-wire-IFSC_FIFTH_CHAR_NOT_ZERO", "PAY-CA-IN-wire-AMOUNT_TOO_MANY_DECIMALS_FOR_CURRENCY"):
+        m = by[tid]["mutation"][0]
+        assert m["valid"] in text and m["mutated"] in text and by[tid]["expected_reason_code"] in text
+    assert "12 **archetypes**" in text and len({r["archetype"] for r in records + payments}) == 12

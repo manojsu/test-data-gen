@@ -24,8 +24,9 @@ def amount(ccy, tier):
 
 PURPOSE = {("individual", "individual"): ["EDUC", "MDCS", "RENT", "OTHR"], ("individual", "business"): ["GDDS", "SCVE", "EDUC", "RENT"],
            ("business", "individual"): ["SALA", "PENS", "DIVI"], ("business", "business"): ["SUPP", "GDDS", "SCVE", "TRAD", "INTC"]}
-REMITTANCE = {"individual": ["Family support", "Tuition fees", "Rent January", "Medical expenses"],
-              "business": ["Invoice INV-{n}", "Payment of invoice {n}", "Services agreement {n}", "Purchase order PO-{n}"]}
+REMITTANCE_FOR = {"EDUC": "Tuition fees term {n}", "MDCS": "Medical expenses {n}", "RENT": "Rent January", "OTHR": "Family support",
+                  "GDDS": "Invoice INV-{n}", "SCVE": "Services agreement {n}", "SUPP": "Payment of invoice {n}", "TRAD": "Purchase order PO-{n}",
+                  "INTC": "Intra-company transfer {n}", "SALA": "Salary January", "PENS": "Pension payment", "DIVI": "Dividend payment {n}"}
 
 _cfg = {}
 def config():
@@ -89,7 +90,7 @@ def new_payment(oc, src, cc, tgt, rail, sender, btype, tier, charge="SHAR"):
     if rail == "wire" and tgt != CCY[cc] and corr:
         c = R.choice(corr); pay["IntrmyAgt1"] = {"FinInstnId": {"BICFI": c["bic"], "Nm": c["name"]}}
     pay["Purp"] = {"Cd": R.choice(PURPOSE[(sender, btype)])}
-    pay["RmtInf"] = {"Ustrd": [R.choice(REMITTANCE[sender]).format(n=digits(6))]}
+    pay["RmtInf"] = {"Ustrd": [REMITTANCE_FOR[pay["Purp"]["Cd"]].format(n=digits(6))]}      # reference text that fits the purpose
     return pay
 
 def prec(ctx, scenario, pay, ben, expected="PASS", reason="", field="", basis="", notes="", base=None):
