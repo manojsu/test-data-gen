@@ -26,6 +26,10 @@ def card(r, width=100):
             out += [f"  {m['label']}  [{m['field']}]", f"    valid:    {show(m['valid'])}", f"    this case: {show(m['mutated'])}"]
     out += ["", "How to verify", wrap(r["how_to_verify"])]
     if r.get("notes"): out += ["", "Notes", wrap(r["notes"])]
+    ref = r.get("bank_reference")
+    if ref:
+        out += ["", "Where the bank comes from", wrap(ref["description"] + {"auto_selected": ". It may have merged or closed since 2019; a rejection of this bank on a valid case is "
+                "more likely stale data than a defect.", "synthetic": ". It is invented and will not be found in a live bank directory."}.get(ref["tier"], "."))]
     out += ["", "Values"]
     for lab, v in describe.form_values(r): out += [f"  {lab:34} {v}"]
     return "\n".join(out)

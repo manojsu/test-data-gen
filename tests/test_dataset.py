@@ -5,7 +5,7 @@ import phonenumbers as pn
 import pytest
 from stdnum import iban, lei, luhn
 
-from testdatagen import adapter as adp, build, diffs, scorediff, describe, explain, explorer, export as exp, instruction, packs, policyreview as review, runner, materialize as mat, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
+from testdatagen import adapter as adp, build, diffs, scorediff, describe, explain, explorer, export as exp, instruction, packs, policyreview as review, runner, materialize as mat, writers, payments as paymod, policy, reasons, refdata, rules, screening, tiers, xmlout
 from testdatagen.core import PAYMENTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -718,15 +718,8 @@ def test_run_fails_closed_in_strict_safe_mode_and_flags_stale_banks(records, pay
     keep, skipped, note = runner.safety(cases)
     assert keep == cases and not skipped and "could belong to a real customer" in note
     assert runner.safety([c for c in cases if c["collision_safe"]]) == ([c for c in cases if c["collision_safe"]], [], None)
-    # every payment case says where its bank came from, and a valid case rejected on an unverified bank is called out
-    wires = [p for p in payments if p["rail"] == "wire" and p["scenario"] == "VALID_PAYMENT"]
-    assert all(p["bank_reference"] for p in wires)
-    stale = next(p for p in wires if "2019 snapshot" in p["bank_reference"]); fresh = next(p for p in wires if p["bank_reference"] == "real bank (curated)")
-    assert runner.stale_bank(stale) and not runner.stale_bank(fresh)
-    card = runner.run([stale, fresh], lambda p: runner.ActualOutcome("REJECTED", "ERR_UNKNOWN_BIC"), materialize=False)
-    assert card.passed == 0 and "1 of the failures" in card.text() and "2019 snapshot" in card.text()
-    j = card.to_json()
-    assert len(j["results"]) == 2 and j["results"][0]["test_id"] == stale["test_id"] and j["notes"] and j["skipped"] == []
+    j = runner.run(cases[:2], lambda p: runner.ActualOutcome("ACCEPTED"), materialize=False).to_json()
+    assert len(j["results"]) == 2 and j["skipped"] == [] and j["failed"] == j["failed_genuine"] + j["failed_refdata_suspect"]
 
 def test_adapter_transforms_keep_broken_values_broken(payments):
     a = adp.load(os.path.join(ADAPTERS, "example_two_step_payment_api.yaml"))
@@ -803,3 +796,94 @@ def test_scorecard_diff_gates_on_regressions(tmp_path, capsys):
     # the runner's own scorecard has what the gate needs
     c1 = runner.Scorecard(); c1.results.append({"test_id": "x", "group": "g", "passed": True, "why": "", "summary": "", "expected": {}, "actual": {}})
     assert scorediff.compare(c1.to_json(), c1.to_json())["still_passing"] == 1
+
+# ---------------------------------------------------------------- reference-data triage
+
+def _valid_wire(payments, **want):
+    return next(p for p in payments if p["rail"] == "wire" and p["scenario"] == "VALID_PAYMENT" and all(p["bank_reference"].get(k) == v for k, v in want.items()))
+
+def test_bank_reference_is_structured_and_follows_the_beneficiary(records, payments):
+    refs = [r["bank_reference"] for r in records + payments if "bank_reference" in r]
+    assert refs and all(isinstance(b, dict) and b["tier"] in ("directory", "verified", "auto_selected", "synthetic") and isinstance(b["branch_code_synthetic"], bool)
+                        and b["description"] and b["source"] for b in refs)
+    assert all((b.get("snapshot_year") == 2019) == (b["tier"] == "auto_selected") for b in refs)
+    assert {b["tier"] for b in refs} == {"verified", "auto_selected", "synthetic"}                       # no directory extract in the repository
+    for r in records:                                                                                    # the recorded BIC is the one on the case it was picked for
+        b = r.get("bank_reference")
+        if b and r["expected_result"] == "PASS" and "bic" in b: assert b["bic"] == r["beneficiary"]["CdtrAgt"]["FinInstnId"]["BICFI"], r["test_id"]
+    assert all(("bank_reference" in p) == (p["rail"] in ("wire", "bank_account")) for p in payments)
+    base = {(r["destination_country"], r["rail"], r["beneficiary_type"]): r for r in records if r["scenario"] in ("VALID_INDIVIDUAL", "VALID_COMPANY")}
+    for p in payments:                                                                                   # payments carry their beneficiary's provenance
+        if p["scenario"] == "VALID_PAYMENT" and "bank_reference" in p:
+            assert p["bank_reference"] == base[(p["destination_country"], p["rail"], p["beneficiary_type"])]["bank_reference"], p["test_id"]
+    india = next(r for r in records if r["test_id"] == "IN-wire-VALID_INDIVIDUAL")["bank_reference"]
+    assert india["tier"] == "verified" and india["branch_code_synthetic"] is True                       # real bank, generated IFSC branch part
+    usa = next(r for r in records if r["test_id"] == "US-wire-VALID_INDIVIDUAL")["bank_reference"]
+    assert usa["tier"] == "verified" and usa["branch_code_synthetic"] is False
+
+def test_refdata_suspects_are_labelled_but_never_passed(payments):
+    A = runner.ActualOutcome; classify = runner.classify_refdata_suspect
+    rev = runner.reverse_error_map({"error_map": {"RC01": ["ERR_UNKNOWN_BIC"], "RC08": ["ERR_INVALID_BANK_CODE"], "AC01": ["ERR_BAD_IBAN", "ERR_SHARED"], "BE04": ["ERR_ADDR", "ERR_SHARED"]}})
+    assert rev["ERR_UNKNOWN_BIC"] == {"RC01"} and rev["ERR_SHARED"] == {"AC01", "BE04"}
+    auto = _valid_wire(payments, tier="auto_selected"); branch = _valid_wire(payments, tier="verified", branch_code_synthetic=True)
+    solid = _valid_wire(payments, tier="verified", branch_code_synthetic=False); invented = _valid_wire(payments, tier="synthetic")
+    h = classify(auto, A("REJECTED", "ERR_UNKNOWN_BIC"), rev)                                             # 1. stale 2019 BIC, mapped RC01
+    assert (h.category, h.confidence, h.country, h.bic) == ("stale_bic_2019", "high", auto["destination_country"], auto["bank_reference"]["bic"])
+    assert classify(auto, A("REJECTED", "RC04")).confidence == "high"                                    # the ISO code itself, no adapter
+    assert classify(auto, A("REJECTED"), rev).confidence == "medium" and classify(auto, A("REJECTED", "ERR_BAD_IBAN"), rev).category == "stale_bic_2019"
+    h = classify(branch, A("REJECTED", "ERR_INVALID_BANK_CODE"), rev)                                     # 2. verified bank, synthetic branch, RC08
+    assert (h.category, h.confidence) == ("synthetic_branch", "high")
+    assert classify(invented, A("REJECTED", "RC01")).category == "synthetic_bic" and classify(invented, A("REJECTED")).confidence == "medium"
+    for code in ("ERR_ADDR", "AM01", "BE04"):                                                             # 3. an unrelated error is a genuine failure
+        assert classify(auto, A("REJECTED", code), rev) is None
+    assert classify(solid, A("REJECTED", "ERR_UNKNOWN_BIC"), rev) is None and classify(solid, A("REJECTED", "RC08"), rev) is None
+    assert classify(branch, A("REJECTED", "ERR_UNKNOWN_BIC"), rev) is None                               # a curated BIC refused is not a branch problem
+    neg = next(p for p in payments if p["expected_result"] == "FAIL" and p.get("bank_reference", {}).get("tier") == "auto_selected")
+    assert classify(neg, A("REJECTED", "ERR_UNKNOWN_BIC"), rev) is None and classify(neg, A("ACCEPTED"), rev) is None     # 4. never a negative case
+    assert classify(auto, A("ACCEPTED"), rev) is None and classify({"expected_result": "WARN", "bank_reference": auto["bank_reference"]}, A("REJECTED", "RC01"), rev) is None
+    # in a run: the suspect is still a failure, the exit code still says so, and the numbers add up
+    adapter = {"name": "t", "dataset": "payments", "fields": {"bic": "CdtrAgt/FinInstnId/BICFI"}, "error_map": {"RC01": ["ERR_UNKNOWN_BIC"]}}
+    def execute(payload): return A("REJECTED", "ERR_UNKNOWN_BIC") if payload.get("bic") == auto["bank_reference"]["bic"] else A("ACCEPTED")
+    card = runner.run([auto, solid, neg], execute, adapter, materialize=False)
+    by = {r["test_id"]: r for r in card.results}
+    assert by[auto["test_id"]]["passed"] is False and by[auto["test_id"]]["triage_hint"]["category"] == "stale_bic_2019" and not card.ok
+    assert by[solid["test_id"]]["passed"] and "triage_hint" not in by[solid["test_id"]] and "triage_hint" not in by[neg["test_id"]]
+    text = card.text()
+    assert "likely ref-data)" in text and "1 x stale_bic_2019 (high confidence)" in text and auto["bank_reference"]["bic"] in text and "bic_overrides.json" in text
+    assert card.override_template() == {auto["destination_country"]: ["REPLACE_" + auto["bank_reference"]["bic"]]}
+
+def test_scorecard_separates_suspects_and_writes_the_override_template(tmp_path, payments, capsys):
+    out = tmp_path / "out"; out.mkdir()
+    cases = [p for p in tiers.select(payments, "standard") if p["destination_country"] in ("PK", "IN")]
+    (out / "payments.json").write_text(json.dumps(cases))
+    sc, ov = tmp_path / "score.json", tmp_path / "overrides.json"
+    assert runner.main(["--demo", "--in", str(out), "--tier", "standard", "--scorecard", str(sc), "--suspect-bics-out", str(ov)]) == 1     # suspects do not soften the exit code
+    j = json.load(open(sc)); text = capsys.readouterr().out
+    assert j["failed_refdata_suspect"] > 0 and j["failed_genuine"] > 0                                   # the demo platform shows both kinds
+    assert j["failed"] == j["total"] - j["passed"] == j["failed_genuine"] + j["failed_refdata_suspect"] == len(j["failures"])
+    for c in j["corridors"]: assert c["failed"] == c["total"] - c["passed"] == c["failed_genuine"] + c["failed_refdata_suspect"], c
+    assert sum(c["failed_refdata_suspect"] for c in j["corridors"]) == j["failed_refdata_suspect"] == sum(j["refdata_suspects"]["by_category"].values())
+    assert set(j["refdata_suspects"]["by_category"]) == {"stale_bic_2019", "synthetic_bic", "synthetic_branch"}
+    bics = j["refdata_suspects"]["suspect_bics_by_country"]
+    assert list(bics) == ["PK"] and bics["PK"] == sorted(set(bics["PK"])) and all(len(b) in (8, 11) for b in bics["PK"])
+    assert all(r["passed"] is False for r in j["results"] if r.get("triage_hint")) and all(r["expected"]["result"] == "PASS" for r in j["results"] if r.get("triage_hint"))
+    assert json.load(open(ov)) == {"PK": ["REPLACE_" + b for b in bics["PK"]]} and "genuine," in text and "India - Wire" in text
+    india = next(c for c in j["corridors"] if c["name"] == "India - Wire"); assert india["failed_refdata_suspect"] == 0 and india["failed_genuine"] > 0
+    only_in = [p for p in cases if p["destination_country"] == "IN"]; (out / "payments.json").write_text(json.dumps(only_in)); ov.unlink()
+    runner.main(["--demo", "--in", str(out), "--tier", "standard", "--suspect-bics-out", str(ov)])
+    assert not ov.exists() and "was not written" in capsys.readouterr().out                              # nothing suspected: no file
+
+def test_structured_bank_reference_renders_in_csv_explain_and_explorer(tmp_path, records, payments):
+    import csv
+    recs = [r for r in records if r["destination_country"] in ("PK", "IN") and r["tier"] == "smoke"]; pays = [p for p in payments if p["destination_country"] == "PK" and p["tier"] == "smoke"]
+    writers.write(str(tmp_path), recs); writers.write_payments(str(tmp_path), pays); explorer.write(str(tmp_path), recs, pays, "t")
+    for name in ("beneficiaries.csv", "payments.csv"):
+        rows = list(csv.DictReader(open(tmp_path / name, encoding="utf-8-sig")))
+        cols = {"bank_reference.tier", "bank_reference.source", "bank_reference.bic", "bank_reference.branch_code_synthetic", "bank_reference.description", "bank_reference.snapshot_year"}
+        assert cols <= set(rows[0]) and "bank_reference" not in rows[0]                                   # clean columns, not a dict dumped into one cell
+        assert {r["bank_reference.tier"] for r in rows} - {""} <= {"verified", "auto_selected", "synthetic"} and not any("{" in r["bank_reference.description"] for r in rows)
+        assert any(r["bank_reference.snapshot_year"] == "2019" for r in rows)
+    html = open(tmp_path / "explorer.html", encoding="utf-8").read()
+    assert "[object Object]" not in html and "auto-selected from 2019 snapshot" in html and "Where the bank comes from" in html
+    text = explain.card(next(r for r in recs if r["test_id"] == "PK-wire-VALID_INDIVIDUAL"))
+    assert "Where the bank comes from" in text and "2019" in text and "{" not in text.split("Where the bank comes from")[1].split("\n\n")[0]

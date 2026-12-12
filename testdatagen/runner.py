@@ -89,10 +89,43 @@ def judge(case, actual, adapter=None, warn_means=None, recalled=True):
             return False, f"status sequence was {' > '.join(actual.statuses) or 'empty'}; expected {' > '.join(life['status_sequence'])}"
     return True, ""
 
-def stale_bank(case):
-    """True when the bank on the case is not verified current: picked from the 2019 snapshot, or carrying a synthetic code."""
-    ref = case.get("bank_reference") or ""
-    return "2019 snapshot" in ref or "synthetic" in ref
+@dataclass
+class TriageHint:
+    """Why a failure is probably the test data's bank and not the system. Never changes whether the case passed."""
+    category: str            # stale_bic_2019 | synthetic_bic | synthetic_branch
+    confidence: str          # high | medium
+    country: str = ""
+    bic: str = ""
+
+REMEDY = {"stale_bic_2019": "these banks come from a 2019 snapshot and may have merged or closed: list current BICs in bic_overrides.json, or put a directory extract in directory/banks.csv",
+          "synthetic_bic": "no reference bank exists for these countries, so the BIC is invented: supply real ones in bic_overrides.json or directory/banks.csv",
+          "synthetic_branch": "the branch or clearing code is generated and belongs to no real branch: put a directory extract with member IDs in directory/banks.csv"}
+
+def reverse_error_map(adapter):
+    """The adapter's error_map turned round: the system's error code -> the ISO reason codes it can stand for."""
+    out = {}
+    for iso, codes in ((adapter or {}).get("error_map") or {}).items():
+        for c in codes or []: out.setdefault(c, set()).add(iso)
+    return out
+
+def classify_refdata_suspect(case, actual, reverse=None):
+    """
+    A TriageHint when a failure looks like stale or synthetic bank data, else None (a genuine failure).
+    Only a valid case (expected PASS) that was REJECTED can be a suspect: a negative case that was let through, or a
+    rejection for an unrelated reason, is always genuine.
+    """
+    ref = case.get("bank_reference")
+    if case.get("expected_result") != "PASS" or actual.status != "REJECTED" or not isinstance(ref, dict): return None
+    code = actual.error_code
+    iso = ((reverse or {}).get(code) or {code}) if code else set()
+    hint = lambda cat, conf: TriageHint(cat, conf, case.get("destination_country", ""), ref.get("bic", ""))
+    bank = bool(iso & {"RC01", "RC04"})
+    if ref.get("tier") == "auto_selected":
+        if bank: return hint("stale_bic_2019", "high")
+        if not code or iso & {"AC01"}: return hint("stale_bic_2019", "medium")
+    if ref.get("tier") == "synthetic" and (bank or not code): return hint("synthetic_bic", "high" if bank else "medium")
+    if ref.get("branch_code_synthetic") and iso & {"RC08"}: return hint("synthetic_branch", "high")
+    return None
 
 @dataclass
 class Scorecard:
@@ -108,13 +141,32 @@ class Scorecard:
         g = collections.OrderedDict()
         for r in self.results: g.setdefault(r["group"], []).append(r)
         return g
+    @staticmethod
+    def split(rs):
+        """(genuine failures, suspected reference-data failures). Both are failures."""
+        bad = [r for r in rs if not r["passed"]]
+        return [r for r in bad if not r.get("triage_hint")], [r for r in bad if r.get("triage_hint")]
+    def suspects(self):
+        """Suspected reference-data failures, rolled up."""
+        _, sus = self.split(self.results)
+        cats = collections.Counter(r["triage_hint"]["category"] for r in sus); bics = {}
+        for r in sus:
+            h = r["triage_hint"]
+            if h["bic"]: bics.setdefault(h["country"], set()).add(h["bic"])
+        return {"by_category": {k: cats.get(k, 0) for k in REMEDY}, "suspect_bics_by_country": {cc: sorted(v) for cc, v in sorted(bics.items())}}
+    def override_template(self):
+        """bic_overrides.json to fill in: for each country with a suspected stale bank, the BICs to replace."""
+        out = {}
+        for r in self.split(self.results)[1]:
+            h = r["triage_hint"]
+            if h["category"] == "stale_bic_2019" and h["bic"]: out.setdefault(h["country"], set()).add("REPLACE_" + h["bic"])
+        return {cc: sorted(v) for cc, v in sorted(out.items())}
     def all_notes(self):
         notes = list(self.notes)
-        doubt = [r for r in self.results if not r["passed"] and r.get("stale_bank") and r["expected"]["result"] == "PASS" and r["actual"]["status"] == "REJECTED"]
-        if doubt:
-            notes.append(f"{len(doubt)} of the failures are valid cases that were rejected and whose bank was picked automatically from a 2019 snapshot or carries a "
-                         "synthetic branch or clearing code. If your system checks a live bank directory, the data may be stale rather than your system wrong: "
-                         "check those first, or put a directory extract in directory/banks.csv (see directory/README.md).")
+        _, sus = self.split(self.results)
+        if sus:
+            notes.append(f"{len(sus)} of the {len(self.results) - self.passed} failures are valid cases rejected in a way that points at the test data's bank, not your system. "
+                         "They still count as failures. Fix the reference data (directory/README.md) and run again to find out.")
         if self.cleanup_failures:
             notes.append(f"{len(self.cleanup_failures)} payees could not be deleted after their case and are left in the system: " + ", ".join(self.cleanup_failures[:5])
                          + (" ..." if len(self.cleanup_failures) > 5 else ""))
@@ -122,18 +174,28 @@ class Scorecard:
     def text(self, max_failures=5):
         lines = [f"Scorecard: {self.passed} of {len(self.results)} cases passed" + (f", {len(self.skipped)} skipped" if self.skipped else "")]
         for name, rs in self.groups().items():
-            bad = [r for r in rs if not r["passed"]]
-            lines.append(f"  {name}: {len(rs) - len(bad)}/{len(rs)} passed" + (f" - {len(bad)} failed" if bad else ""))
+            bad, sus = self.split(rs); n = len(bad) + len(sus)
+            lines.append(f"  {name}: {len(rs) - n}/{len(rs)} passed" + (f" - {n} failed" if n else "") + (f" ({len(bad)} genuine, {len(sus)} likely ref-data)" if sus else ""))
             for r in bad[:max_failures]: lines.append(f"      {r['test_id']}: {r['why']}")
             if len(bad) > max_failures: lines.append(f"      ... and {len(bad) - max_failures} more")
+            roll = collections.OrderedDict()
+            for r in sus: roll.setdefault((r["triage_hint"]["category"], r["triage_hint"]["confidence"]), []).append(r)
+            for (cat, conf), group in roll.items():
+                bics = sorted({r["triage_hint"]["bic"] for r in group if r["triage_hint"]["bic"]})
+                lines.append(f"      likely reference data: {len(group)} x {cat} ({conf} confidence)" + (f", BIC {', '.join(bics[:4])}" + (" ..." if len(bics) > 4 else "") if bics else "")
+                             + f" - {REMEDY[cat]}")
         for n in self.all_notes(): lines.append("Note: " + n)
         return "\n".join(lines)
     def to_json(self):
-        return {"passed": self.passed, "total": len(self.results), "skipped": self.skipped, "notes": self.all_notes(),
-                "corridors": [{"name": k, "passed": sum(r["passed"] for r in v), "total": len(v)} for k, v in self.groups().items()],
+        def counts(rs):
+            bad, sus = self.split(rs)
+            return {"passed": len(rs) - len(bad) - len(sus), "total": len(rs), "failed": len(bad) + len(sus), "failed_genuine": len(bad), "failed_refdata_suspect": len(sus)}
+        return {**counts(self.results), "skipped": self.skipped, "notes": self.all_notes(),
+                "corridors": [{"name": k, **counts(v)} for k, v in self.groups().items()],
+                "refdata_suspects": self.suspects(),
                 "failures": [r for r in self.results if not r["passed"]],
-                "results": [{"test_id": r["test_id"], "group": r["group"], "passed": r["passed"], "why": r["why"],
-                             "expected": r["expected"], "actual": r["actual"]} for r in self.results]}
+                "results": [{"test_id": r["test_id"], "group": r["group"], "passed": r["passed"], "why": r["why"], "expected": r["expected"], "actual": r["actual"],
+                             **({"triage_hint": r["triage_hint"]} if r.get("triage_hint") else {})} for r in self.results]}
 
 def _call(fn, first, case):
     n = len([p for p in inspect.signature(fn).parameters.values() if p.default is p.empty and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)])
@@ -160,7 +222,7 @@ def run(cases, execute, adapter=None, materialize=True, today=None, run_id=None,
         cases, _ = mat(cases, today, run_id)
     link = (adapter or {}).get("payee") or {}
     payee_adapter = link.get("_adapter"); id_field = link.get("id_field", "payee_id")
-    card = Scorecard()
+    card = Scorecard(); reverse = reverse_error_map(adapter)
 
     def settle(actual, case):
         waited = 0.0
@@ -209,7 +271,8 @@ def run(cases, execute, adapter=None, materialize=True, today=None, run_id=None,
         for k in ("outcome", "statuses", "reason_code"):
             if getattr(actual, k) is not None: res["actual"][k] = getattr(actual, k)
         if stage: res["actual"]["stage"] = stage
-        if stale_bank(c): res["stale_bank"] = True
+        hint = None if ok else classify_refdata_suspect(c, actual, reverse)          # a label on a failure; it never turns one into a pass
+        if hint: res["triage_hint"] = hint.__dict__.copy()
         card.results.append(res)
     unsent = sum(1 for c in cases if (c.get("lifecycle") or {}).get("outcome") in RECALL) if "recall" not in hooks else 0
     if unsent and any(k in hooks for k in ("poll",)):
@@ -272,6 +335,7 @@ def main(argv=None):
     ap.add_argument("--poll-interval", type=float, default=2.0, help="seconds between polls of a pending outcome (default 2)")
     ap.add_argument("--poll-timeout", type=float, default=60.0, help="seconds to wait for a pending outcome before failing the case (default 60)")
     ap.add_argument("--scorecard", help="also write the scorecard as JSON to this file")
+    ap.add_argument("--suspect-bics-out", metavar="PATH", help="when valid cases were rejected on a bank from the 2019 snapshot, write a bic_overrides.json template listing the BICs to replace")
     args = ap.parse_args(argv)
     hooks = {}
     if args.demo:
@@ -296,4 +360,10 @@ def main(argv=None):
     if note and not args.strict_safe_mode: card.notes.insert(0, note)      # already printed above; keep it in the JSON
     if args.scorecard:
         with open(args.scorecard, "w", encoding="utf-8") as f: json.dump(card.to_json(), f, ensure_ascii=False, indent=1)
+    if args.suspect_bics_out:
+        template = card.override_template()
+        if template:
+            with open(args.suspect_bics_out, "w", encoding="utf-8") as f: json.dump(template, f, indent=1, sort_keys=True)
+            print(f"Wrote {args.suspect_bics_out}: replace each REPLACE_... entry with a current BIC for that country, save it as bic_overrides.json, and generate again.")
+        else: print(f"No suspected stale banks, so {args.suspect_bics_out} was not written.")
     return 0 if card.ok else 1

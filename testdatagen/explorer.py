@@ -15,7 +15,7 @@ def _case(r):
     c = {"id": r["test_id"], "k": "p" if "payment" in r else "b", "s": r["summary"], "t": r["tier"], "c": r["destination_country"],
          "n": r["country_name"], "r": r["rail"], "a": r["axis"], "ar": r["archetype"], "sc": r["scenario"], "e": r["expected_result"],
          "code": r.get("expected_reason_code", ""), "cn": r.get("expected_reason_name", ""), "st": r.get("rejection_stage", ""),
-         "rb": r.get("rule_basis", ""), "cf": r.get("confidence", ""), "h": r["how_to_verify"], "m": r["mutation"], "no": r.get("notes", ""),
+         "rb": r.get("rule_basis", ""), "cf": r.get("confidence", ""), "h": r["how_to_verify"], "m": r["mutation"], "no": r.get("notes", ""), "br": (r.get("bank_reference") or {}).get("description", ""),
          "j": {k: r[k] for k in ("payment", "beneficiary") if k in r}}
     if pol: c["pol"] = [pol["rule"], bool(pol.get("confirmed"))]
     if r.get("corridor"): c["cor"] = r["corridor"]
@@ -220,6 +220,7 @@ function renderDetail(c) {
   d.appendChild(kv);
   d.appendChild(el("h3", {text:"How to verify"})); d.appendChild(el("p", {text:c.h}));
   if (c.no) { d.appendChild(el("h3", {text:"Notes"})); d.appendChild(el("p", {text:c.no})); }
+  if (c.br) { d.appendChild(el("h3", {text:"Where the bank comes from"})); d.appendChild(el("p", {text:c.br})); }
   var changed = {};
   if (c.m && c.m.length) {
     d.appendChild(el("h3", {text:"What was changed from a valid case"}));
