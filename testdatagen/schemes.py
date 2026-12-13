@@ -68,11 +68,11 @@ FORMAT_SOURCE = {
  "NG": f"NUBAN, 10 digits ({JPM}); check digit per the CBN NUBAN algorithm, confirmed on a bank.codes example",
  "PE": f"CCI, 20 digits ({JPM}); two trailing check digits exist but no public algorithm was confirmed, so none is applied",
  "BR": "Bank code 3 digits + branch 4 digits; account length and check digit vary by bank, range assumed",
- "BD": f"{ISO} BEFTN; 9-digit local routing code ({JPM}); account length not published, so no length rule is tested",
+ "BD": f"{ISO} BD; 9-digit local routing code ({JPM}); account length not published, so no length rule is tested",
  "CO": f"Numeric account of at most 17 digits, BIC, no clearing code ({JPM}); no public checksum",
  "UY": f"20-digit account ({JPM}); no public checksum",
- "UZ": f"20-digit account and 5-digit MFO branch code ({JPM}); no public checksum",
- "KG": f"16-digit account and 6-digit BIK ({JPM}); no public checksum",
+ "UZ": f"{ISO} UZ; 20-digit account and 5-digit MFO branch code ({JPM}); no public checksum",
+ "KG": f"{ISO} KG; 16-digit account and 6-digit BIK ({JPM}); no public checksum",
  "GM": f"18-digit account ({JPM}); no public checksum",
  "GN": f"18-character account ({JPM}); character set not published, so only the length is tested",
  "NA": f"8 to 13 digit account ({JPM}); no public checksum",
@@ -138,11 +138,11 @@ def loc_BR():
     return L(("Prtry", "BR_BANK_BRANCH"), k + digits(4), acct_n(6, 12), 5, 13, "medium", bic=b, bname=n,
              src="real bank: bank code and BIC match; branch synthetic")
 # Added from the J.P. Morgan guide: a documented length or routing code, no public checksum, so "medium".
-def loc_BD(): return L(("Cd", "BEFTN"), nzdigits(9), acct_n(11, 16), None, None, "medium")
+def loc_BD(): return L(("Cd", "BD"), nzdigits(9), acct_n(11, 16), None, None, "medium")       # BEFTN is the rail's name, not a registered code
 def loc_CO(): return L(None, None, acct_n(9, 17), None, 17, "medium")
 def loc_UY(): return L(None, None, digits(20), 20, 20, "medium")
-def loc_UZ(): return L(("Prtry", "UZ_MFO"), nzdigits(5), digits(20), 20, 20, "medium")
-def loc_KG(): return L(("Prtry", "KG_BIK"), nzdigits(6), digits(16), 16, 16, "medium")
+def loc_UZ(): return L(("Cd", "UZ"), nzdigits(5), digits(20), 20, 20, "medium")
+def loc_KG(): return L(("Cd", "KG"), nzdigits(6), digits(16), 16, 16, "medium")
 def loc_GM(): return L(None, None, digits(18), 18, 18, "medium")
 def loc_GN(): return L(None, None, digits(18), 18, 18, "medium", numeric=False)
 def loc_NA(): return L(None, None, acct_n(8, 13), 8, 13, "medium")

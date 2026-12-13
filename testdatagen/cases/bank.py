@@ -69,11 +69,12 @@ def iban_cases(cc, cname, rail):
     N("IBAN_TOO_LONG", iban + "7", f"IBAN for {pc} must be {spec.iban_length} characters; {len(iban)+1} supplied", B_IBAN)
     N("IBAN_PRINT_FORMAT_WITH_SPACES", " ".join(iban[i:i+4] for i in range(0, len(iban), 4)), "IBAN supplied in print format with spaces; electronic format required", B_SCHEMA)
     N("IBAN_LOWERCASE_COUNTRY", iban.lower(), "IBAN country code must be upper case", B_SCHEMA)
+    structure, fits = bban_rule(pc, spec)
     for p in range(len(bban)):
         ch = "A" if bban[p].isdigit() else "5"
         bad = bban[:p] + ch + bban[p+1:]
-        if not spec.regex.match(bad):
-            N("IBAN_BBAN_STRUCTURE_INVALID", pc + iban_check(pc, bad) + bad, f"IBAN passes mod-97 but BBAN position {p+1} violates the national structure {spec.bban_spec}", B_IBAN)
+        if not fits(bad):
+            N("IBAN_BBAN_STRUCTURE_INVALID", pc + iban_check(pc, bad) + bad, f"IBAN passes mod-97 but BBAN position {p+1} violates the national structure {structure}", B_IBAN)
             break
     N("IBAN_UNKNOWN_COUNTRY", "ZZ" + iban_check("ZZ", bban) + bban, "IBAN country code ZZ is not in the IBAN registry", B_IBAN)
     oc = "DE" if pc != "DE" else "FR"

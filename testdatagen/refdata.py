@@ -156,6 +156,15 @@ def _registry_banks(pc):
         bs = [b for b in (registry.get_banks_by_country(pc) or []) if b.bic and b.bank_code]
         _BANKS[pc] = sorted(bs, key=lambda b: (b.bank_code, str(b.bic), b.name or ""))
     return _BANKS[pc]
+# Where the Swift IBAN Registry is ahead of the bundled schwifty registry. Release 103 (Sep 2026) made Brazil's
+# 8-character bank identifier and its account-type character alphanumeric.
+BBAN_REGISTRY = {"BR": "8!c5!n10!n1!c1!c"}
+def bban_rule(pc, spec):
+    """(structure string, test) for a country's BBAN, by the current Swift registry."""
+    if pc not in BBAN_REGISTRY: return spec.bban_spec, lambda b: bool(spec.regex.match(b))
+    s = BBAN_REGISTRY[pc]
+    rx = re.compile("".join({"n": "[0-9]", "a": "[A-Z]", "c": "[A-Za-z0-9]"}[t] + "{%s}" % n for n, t in re.findall(r"(\d+)!([nac])", s)) + "$")
+    return s, lambda b: bool(rx.match(b))
 def _char_types(spec):
     out = []
     for n, t in re.findall(r"(\d+)!?([nace])", spec.bban_spec): out += [t] * int(n)
