@@ -87,7 +87,9 @@ def main(argv=None):
     ap.add_argument("--rail", action="append", choices=["wire", "bank_account", "card", "wallet"])
     ap.add_argument("--country", action="append")
     args = ap.parse_args(argv)
-    a = adp.load(args.adapter)
+    try: a = adp.load(args.adapter)
+    except (FileNotFoundError, ValueError) as e:
+        print(e); return 2
     with open(os.path.join(args.src, f"{a['dataset']}.json"), encoding="utf-8") as f: records = _select(json.load(f), args)
     done = write(args.out, records, a, args.format or ["payloads", "postman", "manual"])
     print(f"{len(records)} {a['dataset']} cases exported through {a['name']} to {args.out}: " + ", ".join(done))

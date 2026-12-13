@@ -61,7 +61,9 @@ That writes three files to `export/`:
 - `*.manual_tests.csv`: one row per case with numbered steps and the expected result, for a test-management
   tool or a manual run.
 
-Copy `config/adapters/example_payment_api.yaml`, rename the fields on the left to your own, and export again.
+The example adapters ship with the tool, so the command above works from any folder. To make your own, run
+`testdatagen init` to copy them into `./config/adapters/`, rename the fields on the left to match your API, and
+export again.
 [More on adapters](docs/ADVANCED.md#using-the-cases-with-your-own-api).
 
 ## What you get at a glance

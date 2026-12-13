@@ -345,7 +345,9 @@ def main(argv=None):
     elif args.executor:
         mod = load_module(args.executor); execute = getattr(mod, args.executor.partition(":")[2] or "execute"); hooks = load_hooks(mod)
     else: ap.error("give --executor path/to/file.py:function, or --demo")
-    a = adp.load(args.adapter) if args.adapter else None
+    try: a = adp.load(args.adapter) if args.adapter else None
+    except (FileNotFoundError, ValueError) as e:
+        print(e); return 2
     dataset = args.dataset or (a["dataset"] if a else "payments")
     cases = load_cases(args.src, dataset, args.tier, args.country, args.rail, safe=args.strict_safe_mode)
     cases, skipped, note = safety(cases, args.strict_safe_mode)

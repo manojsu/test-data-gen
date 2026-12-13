@@ -35,7 +35,23 @@ def spec(source):
     s["transform"] = [t] if isinstance(t, str) else list(t)
     return s
 
+def find(path):
+    """
+    Where an adapter file is. A path that exists is used as given. Otherwise the examples shipped with the tool are
+    tried, so  config/adapters/example_payment_api.yaml  and the bare name  example_payment_api  both work from any
+    directory, with or without a copy of the repository.
+    """
+    if os.path.exists(path): return path
+    from .core import resource, shipped
+    name = os.path.basename(path); name = name if name.endswith((".yaml", ".yml")) else name + ".yaml"
+    bundled = resource("config", "adapters", name)
+    if os.path.exists(bundled): return bundled
+    folder = shipped("config", "adapters")
+    have = sorted(f[:-5] for f in os.listdir(folder) if f.endswith(".yaml")) if folder else []
+    raise FileNotFoundError(f"no adapter file at {path}. Built-in examples: {', '.join(have)}. To get editable copies in ./config/adapters, run  testdatagen init")
+
 def load(path):
+    path = find(path)
     with open(path, encoding="utf-8") as f: a = yaml.safe_load(f)
     for key in ("name", "dataset", "fields"):
         if key not in a: raise ValueError(f"{path}: adapter needs '{key}'")

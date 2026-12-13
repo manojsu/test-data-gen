@@ -928,3 +928,17 @@ def test_pages_workflow_publishes_the_explorer():
     assert "cp output/explorer.html _site/index.html" in runs and "_site/.nojekyll" in runs and "actions/upload-pages-artifact@v3" in uses
     d = wf["jobs"]["deploy"]; assert d["needs"] == "build" and d["environment"]["name"] == "github-pages" and d["steps"][0]["uses"] == "actions/deploy-pages@v4"
     assert not re.search(r"(src|href)=[\"\']https?://|@import|url\(", explorer.TEMPLATE)          # one file, nothing fetched from elsewhere
+
+def test_example_adapters_are_found_without_a_checkout(tmp_path, monkeypatch, capsys):
+    """After a pip install there is no ./config: the README's adapter path must still resolve, to the shipped example."""
+    monkeypatch.chdir(tmp_path)
+    shipped = os.path.join(ADAPTERS, "example_payment_api.yaml")
+    for spelling in ("config/adapters/example_payment_api.yaml", "example_payment_api.yaml", "example_payment_api"):
+        assert adp.find(spelling) == shipped and adp.load(spelling)["name"] == "example_payment_api"
+    assert adp.load("example_two_step_payment_api")["payee"]["_adapter"]["name"] == "example_payee_api"      # the linked payee adapter comes along
+    with pytest.raises(FileNotFoundError, match="testdatagen init"): adp.load("config/adapters/nope.yaml")
+    from testdatagen import export, init
+    assert export.main(["--adapter", "nope.yaml", "--in", str(tmp_path), "--out", str(tmp_path / "e")]) == 2 and "Built-in examples: example_payee_api" in capsys.readouterr().out
+    assert init.main([]) == 0                                                                                # a local copy, once made, wins
+    mine = tmp_path / "config" / "adapters" / "example_payment_api.yaml"; mine.write_text(mine.read_text().replace("name: example_payment_api", "name: mine"))
+    assert adp.load("config/adapters/example_payment_api.yaml")["name"] == "mine"
