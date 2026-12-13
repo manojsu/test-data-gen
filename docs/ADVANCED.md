@@ -224,9 +224,9 @@ exits 1 when cases were added, removed or expect a different answer; `--json` wr
 
 | Tier | Beneficiary cases | Payment cases | What it holds | When to run |
 |---|---|---|---|---|
-| `smoke` | 824 | 803 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
+| `smoke` | 830 | 803 | One case per archetype, rail and scenario; every scenario appears at least once | Every pull request |
 | `standard` | 4,943 | 2,866 | Smoke plus every case for the priority destinations in `config/tiers.json` | Merge to main |
-| `full` | 37,925 | 9,735 | All countries, all rails | Nightly, or when reference data changes |
+| `full` | 37,910 | 9,735 | All countries, all rails | Nightly, or when reference data changes |
 
 Each record carries the lowest tier it belongs to. The priority list is a starting point for a Canadian sender;
 replace it with your own top corridors.
@@ -643,6 +643,17 @@ provider, and card account-name inquiry.
 - **high**: official IBAN registry country, or a local scheme with a verified format or checksum.
 - **medium**: documented format without a public checksum, or an IBAN-style format not in the Swift registry.
 - **generic**: no public structured format; BIC plus free-format account. Negatives are schema, BIC and platform-level only.
+
+For bank accounts and wires the split is 115 high, 36 medium and 91 generic destinations (wires; bank accounts
+are 113, 38 and 91).
+
+`coverage.csv` has a `format_source` column saying where each country's rule comes from: the Swift IBAN Registry
+(release 103, September 2026) for the 89 registry countries, the ISO 20022 clearing-system code and the
+J.P. Morgan Global Wires Payments Formatting Requirements Guide (1 November 2026) for local schemes, and
+`python-stdnum` where a check digit was verified against it. A value described there as "assumed" has not been
+confirmed against a public source. Where a source states no length or character set, no case tests one: a rule
+is never invented to fill the gap. The sources were read when the rules were written; the generator never calls
+out to them.
 
 ## Caveats
 

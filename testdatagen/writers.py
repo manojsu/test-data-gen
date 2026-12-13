@@ -1,6 +1,6 @@
 """Output files: JSON, flattened CSV, coverage summary, skipped territories."""
 import csv, json, os
-from .core import COVER_SCHEME, SKIPPED
+from .core import COVER_SCHEME, FORMAT_SRC, SKIPPED
 
 def flat(d, pre=""):
     o = {}
@@ -30,9 +30,9 @@ def write(out, records):
         c = cover.setdefault((r["destination_country"], r["country_name"], r["rail"]), {"archetype": r["archetype"], "confidence": r["confidence"], "PASS": 0, "FAIL": 0, "WARN": 0})
         c[r["expected_result"]] += 1
     with open(f"{out}/coverage.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f); w.writerow(["country", "country_name", "rail", "archetype", "scheme", "confidence", "positive_cases", "negative_cases", "warning_cases"])
+        w = csv.writer(f); w.writerow(["country", "country_name", "rail", "archetype", "scheme", "confidence", "positive_cases", "negative_cases", "warning_cases", "format_source"])
         for (cc, cname, rail), c in sorted(cover.items()):
-            w.writerow([cc, cname, rail, c["archetype"], COVER_SCHEME.get((cc, rail), ""), c["confidence"], c["PASS"], c["FAIL"], c["WARN"]])
+            w.writerow([cc, cname, rail, c["archetype"], COVER_SCHEME.get((cc, rail), ""), c["confidence"], c["PASS"], c["FAIL"], c["WARN"], FORMAT_SRC.get((cc, rail), "")])
     with open(f"{out}/skipped.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f); w.writerow(["country", "country_name", "reason"]); w.writerows(SKIPPED)
 

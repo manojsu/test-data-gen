@@ -44,8 +44,45 @@ def nz_gen():
         if nz_acct.is_valid(s): return s
     raise RuntimeError("nz")
 # each returns dict(clr=(kind, code)|None, mmb, acct, scheme=(kind, code), bic(optional), amin, amax, conf, extra negs)
-def L(clr, mmb, acct, amin, amax, conf, scheme=("Cd", "BBAN"), bic=None, negs=None, src=None, pid=None, bname=None):
-    return dict(clr=clr, mmb=mmb, acct=acct, amin=amin, amax=amax, conf=conf, scheme=scheme, bic=bic, negs=negs or [], src=src, pid=pid, bname=bname)
+JPM = "J.P. Morgan Global Wires Payments Formatting Requirements Guide (1 Nov 2026)"
+ISO = "ISO 20022 ExternalClearingSystemIdentification1Code"
+# Where each scheme's format rule comes from, so a maintainer can audit it. "assumed" marks a value nobody has confirmed against a public source.
+FORMAT_SOURCE = {
+ "US": f"{ISO} USABA, 9 digits ({JPM}); ABA check digit verified with python-stdnum us.rtn; account length range assumed",
+ "GB": f"{ISO} GBDSC, 6-digit sort code ({JPM}), 8-digit account; modulus check exists publicly but is not applied",
+ "CA": f"{ISO} CACPA, 9 digits ({JPM}); no public checksum; account length range assumed",
+ "AU": f"{ISO} AUBSB, 6-digit BSB ({JPM}); no public checksum; account length range assumed",
+ "NZ": f"{ISO} NZNCC; 15 or 16 digit account ({JPM}); check digit verified with python-stdnum nz.bankaccount",
+ "IN": f"{ISO} INFSC, 11 characters with 0 in position 5; no checksum; account length range assumed",
+ "CN": f"{ISO} CNAPS, 12 digits; account length range assumed",
+ "JP": f"{ISO} JPZGN, 7 digits (bank 4 + branch 3), 7-digit account; no checksum",
+ "HK": f"{ISO} HKNCC, 3-digit bank code (bank.codes cross-check of the four codes used); account length range assumed",
+ "SG": f"{ISO} SGIBG, 7 digits (bank 4 + branch 3); account length range assumed",
+ "ZA": f"{ISO} ZANCC, 6 digits ({JPM}); account length range assumed",
+ "KR": f"{ISO} KRBOK, 3-digit bank code; account length range assumed",
+ "TH": f"{ISO} THCBC, 3 digits; 10-digit account assumed",
+ "TW": f"{ISO} TWNCC, 7 digits (bank 3 + branch 4, {JPM}); account length range assumed",
+ "RU": f"{ISO} RUCBC, 9-digit BIK and 20-digit account ({JPM}); account key check not applied",
+ "MX": f"CLABE, 18 digits ({JPM}); check digit per the public CLABE algorithm, confirmed on a bank.codes example",
+ "AR": f"CBU, 22 digits ({JPM}); check digits verified with python-stdnum ar.cbu",
+ "NG": f"NUBAN, 10 digits ({JPM}); check digit per the CBN NUBAN algorithm, confirmed on a bank.codes example",
+ "PE": f"CCI, 20 digits ({JPM}); two trailing check digits exist but no public algorithm was confirmed, so none is applied",
+ "BR": "Bank code 3 digits + branch 4 digits; account length and check digit vary by bank, range assumed",
+ "BD": f"{ISO} BEFTN; 9-digit local routing code ({JPM}); account length not published, so no length rule is tested",
+ "CO": f"Numeric account of at most 17 digits, BIC, no clearing code ({JPM}); no public checksum",
+ "UY": f"20-digit account ({JPM}); no public checksum",
+ "UZ": f"20-digit account and 5-digit MFO branch code ({JPM}); no public checksum",
+ "KG": f"16-digit account and 6-digit BIK ({JPM}); no public checksum",
+ "GM": f"18-digit account ({JPM}); no public checksum",
+ "GN": f"18-character account ({JPM}); character set not published, so only the length is tested",
+ "NA": f"8 to 13 digit account ({JPM}); no public checksum",
+ "DZ": f"20-digit account: bank 3, branch 5, account 10, key 2 ({JPM}); key algorithm not confirmed, so none is applied",
+}
+# IBAN-style countries outside the Swift registry whose account length the J.P. Morgan guide states and which agree with ours
+JPM_LENGTH_MATCH = set("AO BF BJ CF CG CI CM CV GA GQ GW MA MG ML MZ NE SN TD TG".split())
+def L(clr, mmb, acct, amin, amax, conf, scheme=("Cd", "BBAN"), bic=None, negs=None, src=None, pid=None, bname=None, numeric=True):
+    """amin/amax None: that bound is not published, so no case tests it. numeric False: the character set is not published."""
+    return dict(clr=clr, mmb=mmb, acct=acct, amin=amin, amax=amax, conf=conf, scheme=scheme, bic=bic, negs=negs or [], src=src, pid=pid, bname=bname, numeric=numeric)
 def acct_n(a, b): return nzdigits(R.randint(a, b))
 
 def loc_US():
@@ -100,4 +137,15 @@ def loc_BR():
     k, b, n = real(BR_REAL)
     return L(("Prtry", "BR_BANK_BRANCH"), k + digits(4), acct_n(6, 12), 5, 13, "medium", bic=b, bname=n,
              src="real bank: bank code and BIC match; branch synthetic")
+# Added from the J.P. Morgan guide: a documented length or routing code, no public checksum, so "medium".
+def loc_BD(): return L(("Cd", "BEFTN"), nzdigits(9), acct_n(11, 16), None, None, "medium")
+def loc_CO(): return L(None, None, acct_n(9, 17), None, 17, "medium")
+def loc_UY(): return L(None, None, digits(20), 20, 20, "medium")
+def loc_UZ(): return L(("Prtry", "UZ_MFO"), nzdigits(5), digits(20), 20, 20, "medium")
+def loc_KG(): return L(("Prtry", "KG_BIK"), nzdigits(6), digits(16), 16, 16, "medium")
+def loc_GM(): return L(None, None, digits(18), 18, 18, "medium")
+def loc_GN(): return L(None, None, digits(18), 18, 18, "medium", numeric=False)
+def loc_NA(): return L(None, None, acct_n(8, 13), 8, 13, "medium")
+def loc_DZ(): return L(None, None, digits(20), 20, 20, "medium")
 LOCAL = {k[4:]: v for k, v in globals().items() if k.startswith("loc_")}
+assert set(LOCAL) == set(FORMAT_SOURCE), "every local scheme needs a format source"

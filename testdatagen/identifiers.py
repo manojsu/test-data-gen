@@ -27,8 +27,10 @@ def ruc_gen():
     return until(lambda: "20" + digits(9), pe_ruc.is_valid)
 def rfc_gen(n):
     alnum = string.ascii_uppercase + string.digits
-    make = lambda: letters(n) + f"{R.randint(50, 99):02d}{R.randint(1, 12):02d}{R.randint(1, 28):02d}" + "".join(R.choice(alnum) for _ in range(3))
-    return until(make, lambda v: mx_rfc.is_valid(v))
+    def make():
+        body = letters(n) + f"{R.randint(50, 99):02d}{R.randint(1, 12):02d}{R.randint(1, 28):02d}" + "".join(R.choice(alnum) for _ in range(2))
+        return body + mx_rfc.calc_check_digit(body)             # the last character is a check digit (public SAT algorithm, as in python-stdnum)
+    return until(make, lambda v: mx_rfc.is_valid(v, validate_check_digits=True))
 def in_pan_gen(ch):
     return until(lambda: letters(3) + ch + letters(1) + digits(4) + letters(1), in_pan.is_valid)
 def lei_gen():

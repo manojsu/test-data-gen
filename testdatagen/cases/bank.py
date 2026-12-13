@@ -37,6 +37,8 @@ def iban_cases(cc, cname, rail):
     note0 = "" if official else "Country uses an IBAN-style format nationally but is not in the SWIFT IBAN registry; confirm whether your partners require it."
     if pc != cc: note0 = f"Territory uses {pc}-prefixed IBANs."
     COVER_SCHEME[(cc, rail)] = f"IBAN ({pc}, {spec.iban_length} chars)" + (" + BIC" if rail == "wire" or not sepa else ", BIC optional (SEPA)")
+    FORMAT_SRC[(cc, rail)] = ("Swift IBAN Registry, release 103 (Sep 2026)" if official else "IBAN-style format from the schwifty registry; not in the Swift IBAN Registry"
+                              + (f"; account length matches the {JPM}" if pc in JPM_LENGTH_MATCH else ""))
     ARCH[(cc, rail)] = ("IBAN_SEPA" if sepa else "IBAN_NON_SEPA") if official else "IBAN_NATIONAL_ONLY"
     def build(kind, eleven=False, with_bic=True):
         scope(cc, rail, "account", kind, eleven)
@@ -114,6 +116,7 @@ def local_cases(cc, cname, rail):
         return b, s, {"bank_reference": src}
     base, s, ex = build("person"); conf = s["conf"]
     COVER_SCHEME[(cc, rail)] = (f"{s['clr'][1]} + account" if s["clr"] else s["scheme"][1]) + (" + BIC" if rail == "wire" or not s["clr"] else "")
+    FORMAT_SRC[(cc, rail)] = FORMAT_SOURCE[cc]
     ARCH[(cc, rail)] = "LOCAL_CLEARING_CHECKSUM" if any("CHECK" in n[0] for n in s["negs"]) else "LOCAL_CLEARING_NO_CHECKSUM"
     rec(cc, cname, rail, "VALID_INDIVIDUAL", base, conf, extra=ex)
     b2, _, ex2 = build("company"); rec(cc, cname, rail, "VALID_COMPANY", b2, conf, extra=ex2)
@@ -125,11 +128,13 @@ def local_cases(cc, cname, rail):
         if path == P_MMB and not s["clr"]: continue
         N(sc, path, v, why, basis)
     a = s["acct"]; nm = s["scheme"][1] if s["scheme"][0] == "Prtry" else "Account number"
-    rng = f"{s['amin']}" if s["amin"] == s["amax"] else f"{s['amin']}-{s['amax']}"
-    N("ACCOUNT_TOO_SHORT", P_ACCT, a[:s["amin"] - 1], f"{nm} for {cc} must be {rng} digits; {s['amin']-1} supplied", B_SCHEME)
-    N("ACCOUNT_TOO_LONG", P_ACCT, a + digits(s["amax"] + 1 - len(a)), f"{nm} for {cc} must be {rng} digits; {s['amax']+1} supplied", B_SCHEME)
-    N("ACCOUNT_NON_NUMERIC", P_ACCT, a[:2] + "X" + a[3:], f"{nm} for {cc} must be numeric", B_SCHEME)
-    N("ACCOUNT_FORMATTED_WITH_SEPARATORS", P_ACCT, a[:3] + "-" + a[3:], f"{nm} contains a separator; digits only expected", B_SCHEME)
+    lo, hi = s["amin"], s["amax"]; unit = "digits" if s["numeric"] else "characters"       # a bound or character set that is not published is not tested
+    rng = f"{lo}" if lo == hi else f"{lo}-{hi}" if lo and hi else f"at most {hi}" if hi else ""
+    if lo: N("ACCOUNT_TOO_SHORT", P_ACCT, a[:lo - 1], f"{nm} for {cc} must be {rng} {unit}; {lo-1} supplied", B_SCHEME)
+    if hi: N("ACCOUNT_TOO_LONG", P_ACCT, a + digits(hi + 1 - len(a)), f"{nm} for {cc} must be {rng} {unit}; {hi+1} supplied", B_SCHEME)
+    if s["numeric"] and (lo or hi):
+        N("ACCOUNT_NON_NUMERIC", P_ACCT, a[:2] + "X" + a[3:], f"{nm} for {cc} must be numeric", B_SCHEME)
+        N("ACCOUNT_FORMATTED_WITH_SEPARATORS", P_ACCT, a[:3] + "-" + a[3:], f"{nm} contains a separator; digits only expected", B_SCHEME)
     N("ACCOUNT_MISSING", ("CdtrAcct",), DEL, "Creditor account is missing (optional in the schema, needed to pay a bank account)", B_PLAT)
     if s["clr"]:
         m = s["mmb"]; code = s["clr"][1]
@@ -148,6 +153,7 @@ def generic_cases(cc, cname, rail):
     conf = "generic"
     note = "No public structured account format for this country: BIC plus free-format account number. Negative cases are limited to ISO schema, BIC and platform-level rules."
     COVER_SCHEME[(cc, rail)] = "BIC + free-format account"
+    FORMAT_SRC[(cc, rail)] = "No public format specification confirmed"
     ARCH[(cc, rail)] = "SWIFT_GENERIC"
     def build(kind, eleven=False):
         scope(cc, rail, "account", kind, eleven)

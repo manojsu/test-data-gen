@@ -1,5 +1,5 @@
 """Self-checks on the generated data set. Run with:  pytest -q"""
-import datetime, hashlib, json, os, re, subprocess, sys
+import collections, datetime, hashlib, json, os, re, subprocess, sys
 
 import phonenumbers as pn
 import pytest
@@ -942,3 +942,75 @@ def test_example_adapters_are_found_without_a_checkout(tmp_path, monkeypatch, ca
     assert init.main([]) == 0                                                                                # a local copy, once made, wins
     mine = tmp_path / "config" / "adapters" / "example_payment_api.yaml"; mine.write_text(mine.read_text().replace("name: example_payment_api", "name: mine"))
     assert adp.load("config/adapters/example_payment_api.yaml")["name"] == "mine"
+
+# ---------------------------------------------------------------- format sources
+
+R103 = {"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BI": 27, "BR": 29, "BY": 28, "CH": 21, "CR": 22, "CY": 28, "CZ": 24,
+        "DE": 22, "DJ": 27, "DK": 18, "DO": 28, "EE": 20, "EG": 29, "ES": 24, "FI": 18, "FK": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18, "GR": 27,
+        "GT": 28, "HN": 28, "HR": 21, "HU": 28, "IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20,
+        "LU": 20, "LV": 21, "LY": 25, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28, "NL": 18, "NO": 15, "OM": 23, "PK": 24,
+        "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33, "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "SO": 23, "ST": 25,
+        "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20, "YE": 30}
+ISO_CLEARING = set("""ATBLZ AUBSB BEFTN BRISP CACPA CHBCC CHSIC CNAPS CNCIP DEBLZ ESNCC GBDSC GRBIC HKNCC IENCC INFSC ITNCC JPZGN KRBOK MZBMO NACSC NGBCS NZNCC NZRSA
+                      PLKNR PTNCC RUCBC SESBA SGIBG SLCFT THCBC TWNCC USABA USPID ZANCC""".split())      # as reproduced in bank documentation; see docs/ADVANCED.md
+
+def test_iban_countries_match_the_swift_registry(records):
+    """Country list and lengths as read from the Swift IBAN Registry, release 103 (Sep 2026)."""
+    from schwifty import registry
+    from testdatagen.refdata import IBAN_OFFICIAL
+    assert IBAN_OFFICIAL == set(R103)
+    assert all(registry.get_iban_spec(cc).iban_length == n for cc, n in R103.items())
+    for r in records:
+        iban = r["beneficiary"].get("CdtrAcct", {}).get("Id", {}).get("IBAN")
+        if iban and r["expected_result"] == "PASS" and r["confidence"] == "high" and iban[:2] in R103: assert len(iban) == R103[iban[:2]], r["test_id"]
+
+def test_local_schemes_follow_their_stated_source(records):
+    from testdatagen import schemes
+    valid = {(r["destination_country"], r["rail"]): r for r in records if r["scenario"] == "VALID_INDIVIDUAL" and r["rail"] in ("wire", "bank_account")}
+    acct = lambda cc, rail="wire": valid[(cc, rail)]["beneficiary"]["CdtrAcct"]["Id"]["Othr"]["Id"]
+    agent = lambda cc, rail="wire": valid[(cc, rail)]["beneficiary"]["CdtrAgt"]["FinInstnId"]
+    for cc, n in {"UY": 20, "UZ": 20, "KG": 16, "GM": 18, "GN": 18, "DZ": 20}.items():
+        assert len(acct(cc)) == n and acct(cc).isdigit() and valid[(cc, "wire")]["confidence"] == "medium", cc
+    assert 8 <= len(acct("NA")) <= 13 and len(acct("CO")) <= 17 and acct("CO").isdigit()
+    bd = agent("BD")["ClrSysMmbId"]; assert bd["ClrSysId"] == {"Cd": "BEFTN"} and re.fullmatch(r"\d{9}", bd["MmbId"]) and "BICFI" in agent("BD")
+    assert agent("UZ", "bank_account")["ClrSysMmbId"] == {"ClrSysId": {"Prtry": "UZ_MFO"}, "MmbId": agent("UZ", "bank_account")["ClrSysMmbId"]["MmbId"]} and len(agent("UZ")["ClrSysMmbId"]["MmbId"]) == 5
+    assert len(agent("KG")["ClrSysMmbId"]["MmbId"]) == 6 and "ClrSysMmbId" not in agent("CO") and "BICFI" in agent("CO", "bank_account")
+    scen = lambda cc: {r["scenario"] for r in records if r["destination_country"] == cc and r["rail"] == "wire"}
+    assert {"ACCOUNT_TOO_SHORT", "ACCOUNT_TOO_LONG", "ACCOUNT_NON_NUMERIC"} <= scen("UY")
+    assert not {"ACCOUNT_TOO_SHORT", "ACCOUNT_TOO_LONG", "ACCOUNT_NON_NUMERIC"} & scen("BD")             # no published length: no length rule is tested
+    assert "ACCOUNT_TOO_LONG" in scen("CO") and "ACCOUNT_TOO_SHORT" not in scen("CO")                   # only a maximum is published
+    assert {"ACCOUNT_TOO_SHORT", "ACCOUNT_TOO_LONG"} <= scen("GN") and "ACCOUNT_NON_NUMERIC" not in scen("GN")    # length published, character set not
+    # every ISO clearing code we emit is on the published list, and every scheme says where its rule comes from
+    used = {r["beneficiary"].get("CdtrAgt", {}).get("FinInstnId", {}).get("ClrSysMmbId", {}).get("ClrSysId", {}).get("Cd") for r in records if r["expected_result"] == "PASS"} - {None}
+    assert used and used <= ISO_CLEARING, used - ISO_CLEARING
+    assert set(schemes.LOCAL) == set(schemes.FORMAT_SOURCE) and all(len(v) > 20 for v in schemes.FORMAT_SOURCE.values())
+    conf = collections.Counter(r["confidence"] for (cc, rail), r in valid.items() if rail == "wire")
+    assert conf == {"high": 115, "medium": 36, "generic": 91}
+
+def test_generated_identifiers_pass_independent_validators(records):
+    """Cross-check against python-stdnum, which shares no code with the generators."""
+    from stdnum.ar import cbu; from stdnum.nz import bankaccount; from stdnum.us import rtn; from stdnum.mx import rfc; from stdnum import iban as siban
+    seen = collections.Counter()
+    for r in records:
+        if r["expected_result"] != "PASS" or r["rail"] not in ("wire", "bank_account"): continue
+        b = r["beneficiary"]; cc = r["destination_country"]; acct = b.get("CdtrAcct", {}).get("Id", {}); other = acct.get("Othr", {}).get("Id")
+        if acct.get("IBAN") and r["confidence"] == "high": assert siban.is_valid(acct["IBAN"]), r["test_id"]; seen["iban"] += 1
+        if cc == "AR" and other: assert cbu.is_valid(other), r["test_id"]; seen["cbu"] += 1
+        if cc == "NZ" and other: assert bankaccount.is_valid(other), r["test_id"]; seen["nz"] += 1
+        if cc == "US" and "ClrSysMmbId" in b["CdtrAgt"]["FinInstnId"]: assert rtn.is_valid(b["CdtrAgt"]["FinInstnId"]["ClrSysMmbId"]["MmbId"]), r["test_id"]; seen["aba"] += 1
+        if cc == "MX":
+            for kind in ("OrgId", "PrvtId"):
+                o = b["Cdtr"].get("Id", {}).get(kind, {}).get("Othr")
+                for x in (o if isinstance(o, list) else [o] if o else []):
+                    if x.get("SchmeNm", {}).get("Cd") == "TXID": assert rfc.is_valid(x["Id"], validate_check_digits=True), r["test_id"]; seen["rfc"] += 1
+    assert all(seen[k] > 5 for k in ("iban", "cbu", "nz", "aba", "rfc")), seen
+
+def test_coverage_file_names_a_source_for_every_bank_format(tmp_path):
+    import csv
+    writers.write(str(tmp_path), build.build(20261211))            # a fresh build: the coverage notes belong to the latest one
+    rows = [r for r in csv.DictReader(open(tmp_path / "coverage.csv", encoding="utf-8")) if r["rail"] in ("wire", "bank_account")]
+    assert len(rows) == 484 and all(r["format_source"] for r in rows)
+    by = {(r["country"], r["rail"]): r for r in rows}
+    assert by[("DE", "wire")]["format_source"].startswith("Swift IBAN Registry, release 103") and "J.P. Morgan" in by[("UY", "wire")]["format_source"]
+    assert by[("KE", "wire")]["format_source"] == "No public format specification confirmed" and by[("KE", "wire")]["confidence"] == "generic"
+    assert "not in the Swift IBAN Registry" in by[("AO", "wire")]["format_source"] and by[("AO", "wire")]["confidence"] == "medium"

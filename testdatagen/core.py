@@ -60,11 +60,12 @@ def unique_id(base):
 # Run state, filled by the case builders.
 RECORDS = []; PAYMENTS = []; SEQ = collections.Counter(); COVER = {}
 CCY = {}; COVER_SCHEME = {}; SKIPPED = []; ARCH = {}
+FORMAT_SRC = {}        # (country, rail) -> where the format rule comes from; written to coverage.csv
 CTX = {"axis": ""}
 SAFE = {"on": False}     # safe mode: use reserved test ranges where they exist
 def reset():
     for x in (RECORDS, PAYMENTS, SKIPPED): del x[:]
-    for x in (SEQ, COVER, CCY, COVER_SCHEME, ARCH): x.clear()
+    for x in (SEQ, COVER, CCY, COVER_SCHEME, ARCH, FORMAT_SRC): x.clear()
     CTX["axis"] = ""
 DEL = object()
 UP = string.ascii_uppercase
