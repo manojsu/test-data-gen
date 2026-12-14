@@ -9,11 +9,11 @@ runs/
 bic_overrides.json
 # Your own bank directory extract (usually licensed): never commit
 directory/*.csv
-# ISO 20022 downloads kept locally for checking rules (large; get them from iso20022.org): never commit
-reference/*.iso20022
-reference/*.ecore
-reference/ExternalCodeSets*
-reference/*externalcodesets*
+# reference/ holds three shipped files; anything else there is a local download (ISO 20022 files and the like): never commit
+reference/*
+!reference/banks.json
+!reference/watchlist.json
+!reference/LICENSE-SwiftCodes.txt
 # Build leftovers
 build/
 dist/
