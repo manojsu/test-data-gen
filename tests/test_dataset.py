@@ -951,12 +951,50 @@ R103 = {"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "B
         "LU": 20, "LV": 21, "LY": 25, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28, "NL": 18, "NO": 15, "OM": 23, "PK": 24,
         "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33, "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "SO": 23, "ST": 25,
         "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20, "YE": 30}
-# ExternalClearingSystemIdentification1Code as published in the open-source conversion of the ISO external code sets
-# (github.com/TransactionAuthorizationProtocol/iso20022-external-code-sets, read 13 Dec 2026). Rail names such as BEFTN are not codes.
-ISO_CLEARING = set("""AD AE AF AI AL AM AO AR AS ATBLZ AUBSB AW AZ BA BD BG BH BI BL BM BN BO BRISP BS BT BW BY BZ CACPA CD CHBCC CHSIC CL CNAPS CNCIP CO CR CV
- CW CY CZ DEBLZ DO DZ EC EE EGNCC ESNCC GBDSC GE GH GN GRBIC GT GY HKNCC HN HR HT HU ID IENCC IL INFSC IQ IS ITNCC JM JO JPZGN KE KG KH KM KRBOK KW KZ LB LK LR LS LT
- LV LY MARAC MARPA MD ME MG MK MN MO MR MT MU MW MX MY MZBMO NACSC NG NI NP NZNCC NZRSA OM PA PE PG PH PK PLKNR PS PTNCC PY QA RO RS RUCBC RW SA SC SD SESBA SGIBG
- SI SK SL ST SV SZ THCBC TJ TL TM TN TR TT TWNCC TZ UA UG USABA USPID UY UZ VA VE VN XK ZANCC ZM ZWTSS""".split())
+# ExternalClearingSystemIdentification1Code, from the ISO 20022 external code sets file 3Q2026 v1 (iso20022.org). Rail names such as BEFTN are not codes.
+ISO_CLEARING = set("""AD AE AF AI AL AM AO AR AS ATBLZ AUBSB AW AZ BA BD BG BH BI BL BM BN BO BRISP BS BT BW BY BZ CACPA CBHAC CBHPA CBPAC CBPPA CD CEAAC CEAPA CHBCC CHSIC
+ CL CNAPS CNCIP CO CR CV CW CY CZ DEBLZ DO DZRAC DZRPA EC EE EGNCC ESNCC GBDSC GE GH GN GRBIC GT GY HKNCC HN HR HT HU ID IENCC IL INFSC IQ IS ITNCC JM
+ JO JPZGN KE KG KH KM KRBOK KW KZ LB LK LR LS LT LV LY MARAC MARPA MD ME MG MGRAC MGRPA MK MN MO MR MT MUPAC MUPPA MW MX MY MZBMO NACSC NG NI NP NZNCC
+ NZRSA OM PA PE PG PH PK PLKNR PS PTNCC PY QA RO RSDAC RSDPA RSEAC RSEPA RUCBC RW SA SC SD SESBA SGIBG SI SK SLEAC SLEPA ST SV SZ THCBC TJ TL TM TN TR
+ TT TWNCC TZ UA UG UGDAC UGDPA USABA USPID UY UZ VA VE VN XK ZANCC ZM ZWTSS""".split())
+# The external codes the generator emits on valid cases, each confirmed in that file. A new code has to be checked there and added here.
+ISO_PURPOSE_USED = set("DIVD EDUC GDDS INTC MDCS OTHR PENS RENT SALA SCVE SUPP TRAD".split())
+ISO_ID_SCHEMES_USED = set("BBAN CCPT COID NIDN TXID".split())
+
+def _emitted_codes(records, payments):
+    """Every <Cd> value on a valid case, by the last three elements of its path."""
+    found = collections.defaultdict(set)
+    def walk(o, path):
+        if isinstance(o, dict):
+            for k, v in o.items(): walk(v, path + [k])
+        elif isinstance(o, list):
+            for v in o: walk(v, path)
+        elif path and path[-1] == "Cd": found["/".join(path[-3:])].add(o)
+    for r in records + payments:
+        if r["expected_result"] == "PASS":
+            for part in ("beneficiary", "payment"):
+                if part in r: walk(r[part], [])
+    return found
+
+def test_external_codes_are_registered(records, payments):
+    found = _emitted_codes(records, payments)
+    assert found["Purp/Cd"] == ISO_PURPOSE_USED and found["Othr/SchmeNm/Cd"] == ISO_ID_SCHEMES_USED and found["ClrSysMmbId/ClrSysId/Cd"] <= ISO_CLEARING
+    assert len(ISO_CLEARING) == 169 and "DIVI" not in ISO_PURPOSE_USED
+    assert set(found) == {"Purp/Cd", "Othr/SchmeNm/Cd", "ClrSysMmbId/ClrSysId/Cd", "Prxy/Tp/Cd"}, set(found)        # a new coded element needs a check here
+    # With the ISO file in reference/ (not committed: download the JSON from iso20022.org), check against the source itself.
+    import glob
+    files = sorted(glob.glob(os.path.join(ROOT, "reference", "*[Ee]xternal[Cc]ode[Ss]ets*.json")))
+    if not files: return
+    d = json.load(open(files[-1], encoding="utf-8"))["definitions"]
+    listed = lambda name: set(re.findall(r"\*`([A-Z0-9]+)`", d[name]["description"]))
+    assert found["ClrSysMmbId/ClrSysId/Cd"] <= listed("ExternalClearingSystemIdentification1Code") and found["Purp/Cd"] <= listed("ExternalPurpose1Code")
+    assert found["Prxy/Tp/Cd"] <= listed("ExternalProxyAccountType1Code") and "ZZZZ" not in listed("ExternalPurpose1Code")
+    assert found["Othr/SchmeNm/Cd"] <= listed("ExternalAccountIdentification1Code") | listed("ExternalOrganisationIdentification1Code") | listed("ExternalPersonIdentification1Code")
+    reasons_used = {r.get("expected_reason_code") for r in records + payments} - {None, ""}
+    assert reasons_used <= listed("ExternalStatusReason1Code"), reasons_used - listed("ExternalStatusReason1Code")
+    returns = {m["reason_code"] for p in payments for m in (p.get("lifecycle") or {}).get("messages", []) if m.get("reason_code") and m["type"] == "pacs.004"}
+    assert returns <= listed("ExternalReturnReason1Code"), returns - listed("ExternalReturnReason1Code")
+    if "3Q2026" in files[-1]: assert listed("ExternalClearingSystemIdentification1Code") == ISO_CLEARING
 
 def test_iban_countries_match_the_swift_registry(records):
     """Country list and lengths as read from the Swift IBAN Registry, release 103 (Sep 2026)."""
@@ -986,7 +1024,7 @@ def test_local_schemes_follow_their_stated_source(records):
     assert {"ACCOUNT_TOO_SHORT", "ACCOUNT_TOO_LONG"} <= scen("GN") and "ACCOUNT_NON_NUMERIC" not in scen("GN")    # length published, character set not
     # every ISO clearing code we emit is on the published list, and every scheme says where its rule comes from
     used = {r["beneficiary"].get("CdtrAgt", {}).get("FinInstnId", {}).get("ClrSysMmbId", {}).get("ClrSysId", {}).get("Cd") for r in records if r["expected_result"] == "PASS"} - {None}
-    assert len(ISO_CLEARING) == 153 and "BEFTN" not in ISO_CLEARING and used and used <= ISO_CLEARING, used - ISO_CLEARING
+    assert "BEFTN" not in ISO_CLEARING and used and used <= ISO_CLEARING, used - ISO_CLEARING
     assert used == set("AUBSB BD CACPA CNAPS GBDSC HKNCC INFSC JPZGN KG KRBOK NZNCC RUCBC SGIBG THCBC TWNCC USABA UZ ZANCC".split())
     wrong = {r["test_id"]: r for r in records if r["scenario"] == "CLEARING_SYSTEM_CODE_WRONG"}           # the swapped-in code is itself a real one
     assert all(r["beneficiary"]["CdtrAgt"]["FinInstnId"]["ClrSysMmbId"]["ClrSysId"]["Cd"] in ISO_CLEARING for r in wrong.values())

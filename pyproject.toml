@@ -43,7 +43,11 @@ packages = ["testdatagen", "testdatagen.cases", "testdatagen.config", "testdatag
 "testdatagen.schemas" = "schemas"
 
 [tool.setuptools.package-data]
-"*" = ["*.yaml", "*.json", "*.xsd", "*.txt", "*.md"]
+"testdatagen.config" = ["*.yaml", "*.json"]
+"testdatagen.config.adapters" = ["*.yaml"]
+"testdatagen.schemas" = ["*.xsd"]
+# named one by one: reference/ may also hold local ISO downloads that must not be shipped
+"testdatagen.reference" = ["banks.json", "watchlist.json", "LICENSE-SwiftCodes.txt"]
 
 [tool.setuptools.dynamic]
 version = {attr = "testdatagen.__version__"}

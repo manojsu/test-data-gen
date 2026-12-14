@@ -23,10 +23,10 @@ def amount(ccy, tier):
     return str(units) if d == 0 else f"{units}.{digits(d)}"
 
 PURPOSE = {("individual", "individual"): ["EDUC", "MDCS", "RENT", "OTHR"], ("individual", "business"): ["GDDS", "SCVE", "EDUC", "RENT"],
-           ("business", "individual"): ["SALA", "PENS", "DIVI"], ("business", "business"): ["SUPP", "GDDS", "SCVE", "TRAD", "INTC"]}
+           ("business", "individual"): ["SALA", "PENS", "DIVD"], ("business", "business"): ["SUPP", "GDDS", "SCVE", "TRAD", "INTC"]}
 REMITTANCE_FOR = {"EDUC": "Tuition fees term {n}", "MDCS": "Medical expenses {n}", "RENT": "Rent January", "OTHR": "Family support",
                   "GDDS": "Invoice INV-{n}", "SCVE": "Services agreement {n}", "SUPP": "Payment of invoice {n}", "TRAD": "Purchase order PO-{n}",
-                  "INTC": "Intra-company transfer {n}", "SALA": "Salary January", "PENS": "Pension payment", "DIVI": "Dividend payment {n}"}
+                  "INTC": "Intra-company transfer {n}", "SALA": "Salary January", "PENS": "Pension payment", "DIVD": "Dividend payment {n}"}
 
 _cfg = {}
 def config():

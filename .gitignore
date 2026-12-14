@@ -13,6 +13,7 @@ directory/*.csv
 reference/*.iso20022
 reference/*.ecore
 reference/ExternalCodeSets*
+reference/*externalcodesets*
 # Build leftovers
 build/
 dist/

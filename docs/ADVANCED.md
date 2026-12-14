@@ -652,7 +652,9 @@ are 113, 38 and 91).
 J.P. Morgan Global Wires Payments Formatting Requirements Guide (1 November 2026) for local schemes, and
 `python-stdnum` where a check digit was verified against it. A value described there as "assumed" has not been
 confirmed against a public source. Where a source states no length or character set, no case tests one: a rule
-is never invented to fill the gap. The sources were read when the rules were written; the generator never calls
+is never invented to fill the gap. Clearing, purpose, identification and reason codes are checked against the ISO 20022
+external code sets (3Q2026 v1); put a newer JSON download from iso20022.org in `reference/` and the self-checks
+use it (the file is not committed). The sources were read when the rules were written; the generator never calls
 out to them.
 
 ## Caveats
